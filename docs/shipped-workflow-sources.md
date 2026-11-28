@@ -72,8 +72,8 @@ pack_workflow_bundle(
 )
 ```
 
-Point `ABSTRACTGATEWAY_FLOWS_DIR` at that directory, or publish through the
-Gateway API, to serve it alongside or instead of the shipped set. Keep your own
+Start the gateway with `abstractgateway serve --flows-dir <that directory>`, or
+publish through the Gateway API, to serve it alongside or instead of the shipped set. Keep your own
 bundle id rather than reusing a shipped one — a version collision on an
 immutable id is refused.
 
