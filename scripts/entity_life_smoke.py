@@ -57,7 +57,7 @@ def make_home(tmp: Path, slug: str = "flowling") -> Path:
     db = home_dir / "memory.sqlite3"
     store = SQLiteTripleStore(db)
     journal = SQLiteJournal(db)
-    ms = MemorySystem(store=store, journal=journal)
+    ms = MemorySystem(store=store, journal=journal, task_queue=True)
     assert engram(ms, spark, owner_id=entity_id).created is True
     store.close()
     journal.close()
@@ -90,6 +90,7 @@ def main() -> int:
     from abstractruntime.core.runtime import EffectOutcome
     from abstractruntime.identity.diary import DiaryEntry
     from abstractruntime.identity.entity_runtime import open_entity_runtime
+    from abstractruntime.identity.lifecycle_fence import LifecycleFence
     from abstractruntime.scheduler.registry import WorkflowRegistry
     from abstractruntime.visualflow_compiler.compiler import compile_visualflow
 
@@ -123,6 +124,7 @@ def main() -> int:
             reg.register(fspec)
         ert = open_entity_runtime(
             home_dir,
+            fence=LifecycleFence.admit(home_dir),
             extra_handlers={EffectType.LLM_CALL: scripted_llm},
             workflow_registry=reg,
         )
