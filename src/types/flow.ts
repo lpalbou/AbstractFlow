@@ -137,6 +137,12 @@ export interface Pin {
    * from a saved pin.
    */
   typeVar?: string;
+  /**
+   * A `number` pin of a node template that takes whole numbers only (a seed, a step count): the
+   * editor's fields refuse a decimal, as the runtime does. Read from the template, never from a
+   * saved pin (utils/wholeNumberPins.ts).
+   */
+  wholeNumber?: boolean;
 }
 
 export type PinConnectionFeedback = {

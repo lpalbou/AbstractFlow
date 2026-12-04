@@ -1,4 +1,6 @@
 import { Fragment, useEffect, useMemo, useState } from 'react';
+import { useMusicModels, useMusicProviders } from '../hooks/useMusicCatalog';
+import { musicCatalogEndpoints } from '../utils/musicCatalog';
 import { LoadingLine, ReadFailed } from './ReadState';
 import { useQuery } from '@tanstack/react-query';
 import toast from 'react-hot-toast';
@@ -56,10 +58,7 @@ import {
   unloadConflictOffersForce,
   type SessionCacheView,
 } from '../utils/modelResidencyView';
-import {
-  modelOptionsFromGatewayCatalog,
-  providerOptionsFromGatewayCatalog,
-} from '../utils/gatewayCatalog';
+import { providerOptionsFromGatewayCatalog } from '../utils/gatewayCatalog';
 import AfSelect, { type AfSelectOption } from './inputs/AfSelect';
 
 interface ModelResidencyPanelProps {
@@ -295,8 +294,7 @@ export function ModelResidencyPanel({ isOpen, gatewayContracts, onClose }: Model
   const visionEndpoint = gatewayContracts?.common?.discovery?.vision_provider_models || '';
   const ttsModelsEndpoint = gatewayContracts?.common?.discovery?.audio_speech_models || '';
   const sttModelsEndpoint = gatewayContracts?.common?.discovery?.audio_transcription_models || '';
-  const musicProvidersEndpoint = gatewayContracts?.common?.discovery?.audio_music_providers || '';
-  const musicModelsEndpoint = gatewayContracts?.common?.discovery?.audio_music_models || '';
+  const musicEndpoints = useMemo(() => musicCatalogEndpoints(gatewayContracts), [gatewayContracts]);
   const selectedVisionTask = visionProviderModelsTask(task);
   const imageCatalogQuery = useQuery({
     queryKey: ['gateway', 'model-residency', 'vision-provider-models', visionEndpoint, selectedVisionTask],
@@ -322,18 +320,11 @@ export function ModelResidencyPanel({ isOpen, gatewayContracts, onClose }: Model
     enabled: isOpen && residencyControlsAvailable && task === 'stt' && Boolean(sttModelsEndpoint),
     staleTime: 30_000,
   });
-  const musicProvidersQuery = useQuery({
-    queryKey: ['gateway', 'model-residency', 'music-providers', musicProvidersEndpoint],
-    queryFn: async () => gatewayJson<unknown>(gatewayPath(musicProvidersEndpoint, {}, { task: 'text_to_music' })),
-    enabled: isOpen && residencyControlsAvailable && task === 'music_generation' && Boolean(musicProvidersEndpoint),
-    staleTime: 30_000,
-  });
-  const musicModelsQuery = useQuery({
-    queryKey: ['gateway', 'model-residency', 'music-models', musicModelsEndpoint, provider],
-    queryFn: async () => gatewayJson<unknown>(gatewayPath(musicModelsEndpoint, {}, { task: 'text_to_music', provider: provider || undefined })),
-    enabled: isOpen && residencyControlsAvailable && task === 'music_generation' && Boolean(musicModelsEndpoint),
-    staleTime: 30_000,
-  });
+  // The shared music catalogs (useMusicCatalog): the gateway's backends, and the models of the name
+  // typed or picked, as the gateway resolves and lists them.
+  const musicWanted = isOpen && residencyControlsAvailable && task === 'music_generation';
+  const musicProviders = useMusicProviders(musicEndpoints, musicWanted);
+  const musicModels = useMusicModels(musicEndpoints, provider, musicWanted);
 
   const imagePairs = imageCatalogQuery.data || [];
   const providerOptions = useMemo<AfSelectOption[]>(() => {
@@ -353,14 +344,13 @@ export function ModelResidencyPanel({ isOpen, gatewayContracts, onClose }: Model
     } else if (task === 'stt') {
       for (const option of providerValuesFrom(sttCatalogQuery.data, ['stt_providers', 'providers', 'available_providers'], ['models_by_provider', 'stt_models_by_provider'])) add(option);
     } else if (task === 'music_generation') {
-      for (const option of providerOptionsFromGatewayCatalog(musicProvidersQuery.data, ['music_providers', 'providers', 'available_providers', 'provider_details'], ['models_by_provider', 'music_models_by_provider'])) add(option.value, option.label);
-      for (const option of providerOptionsFromGatewayCatalog(musicModelsQuery.data, ['music_providers', 'providers', 'available_providers'], ['models_by_provider', 'music_models_by_provider'])) add(option.value, option.label);
+      for (const option of musicProviders.options) add(option.value, option.label);
     } else {
       for (const option of providersQuery.data || []) add(option.name, option.display_name || option.name);
     }
     if (provider) add(provider);
     return out;
-  }, [imagePairs, musicModelsQuery.data, musicProvidersQuery.data, provider, providersQuery.data, sttCatalogQuery.data, task, ttsModelsQuery.data, ttsProviderCatalogQuery.data]);
+  }, [imagePairs, musicProviders.options, provider, providersQuery.data, sttCatalogQuery.data, task, ttsModelsQuery.data, ttsProviderCatalogQuery.data]);
 
   const modelOptions = useMemo<AfSelectOption[]>(() => {
     const seen = new Set<string>();
@@ -380,13 +370,18 @@ export function ModelResidencyPanel({ isOpen, gatewayContracts, onClose }: Model
     } else if (task === 'stt') {
       for (const option of stringValuesFrom(sttCatalogQuery.data, ['models', 'data', 'stt_models'])) add(option);
     } else if (task === 'music_generation') {
-      for (const option of modelOptionsFromGatewayCatalog(musicModelsQuery.data, provider, ['models', 'items', 'data', 'provider_models', 'music_models'], ['models_by_provider', 'music_models_by_provider'])) add(option.value, option.label);
+      // As the gateway lists them, with their state line (not downloaded, cannot run here).
+      for (const option of musicModels.options) {
+        if (seen.has(option.value)) continue;
+        seen.add(option.value);
+        out.push(option);
+      }
     } else {
       for (const item of modelsQuery.data || []) add(item);
     }
     if (model) add(model);
     return out;
-  }, [imagePairs, model, modelsQuery.data, musicModelsQuery.data, provider, sttCatalogQuery.data, task, ttsModelsQuery.data]);
+  }, [imagePairs, model, modelsQuery.data, musicModels.options, provider, sttCatalogQuery.data, task, ttsModelsQuery.data]);
 
   const rows = useMemo(() => loadedQuery.data?.models || [], [loadedQuery.data]);
   const rowV1 = residencyResponseHasRowV1(loadedQuery.data);
@@ -457,14 +452,14 @@ export function ModelResidencyPanel({ isOpen, gatewayContracts, onClose }: Model
     ttsProviderCatalogQuery.isLoading ||
     ttsModelsQuery.isLoading ||
     sttCatalogQuery.isLoading ||
-    musicProvidersQuery.isLoading ||
-    musicModelsQuery.isLoading;
+    musicProviders.loading ||
+    musicModels.loading;
   const modelLoading =
     modelsQuery.isLoading ||
     imageCatalogQuery.isLoading ||
     ttsModelsQuery.isLoading ||
     sttCatalogQuery.isLoading ||
-    musicModelsQuery.isLoading;
+    musicModels.loading;
 
   const loadSelected = async () => {
     if (loadDisabled) return;

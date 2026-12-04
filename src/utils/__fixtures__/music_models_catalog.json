@@ -1,0 +1,60 @@
+{
+ "catalog": {
+  "contract": "gateway_catalog_v1",
+  "version": 1,
+  "kind": "models",
+  "scope": "music",
+  "primary_items_field": "items",
+  "source": "abstractgateway.catalog",
+  "route_source": "abstractruntime.discovery_facade",
+  "available": true,
+  "route_available": true,
+  "upstream_source": "abstractmusic.local",
+  "task": "text_to_music",
+  "provider": "minimax-music3"
+ },
+ "task": "text_to_music",
+ "provider": "minimax-music3",
+ "backend_id": "abstractmusic:minimax-music3",
+ "items": [
+  {
+   "id": "AbstractFramework/minimax-music3-4bit",
+   "model_id": "AbstractFramework/minimax-music3-4bit",
+   "label": "AbstractFramework/minimax-music3-4bit",
+   "provider": "minimax-music3",
+   "backend_id": "abstractmusic:minimax-music3",
+   "downloaded": false,
+   "usable": false,
+   "remote": false,
+   "download_size_bytes": 9600000000
+  },
+  {
+   "id": "AbstractFramework/minimax-music3-8bit",
+   "model_id": "AbstractFramework/minimax-music3-8bit",
+   "label": "AbstractFramework/minimax-music3-8bit",
+   "provider": "minimax-music3",
+   "backend_id": "abstractmusic:minimax-music3",
+   "downloaded": true,
+   "usable": true,
+   "remote": false,
+   "download_size_bytes": 12600000000,
+   "status": "validated-apple-silicon-mlx",
+   "formats": [
+    "wav"
+   ],
+   "license": "MiniMax-Music3 Community License",
+   "local": true
+  },
+  {
+   "id": "MiniMaxAI/MiniMax-Music3",
+   "model_id": "MiniMaxAI/MiniMax-Music3",
+   "label": "MiniMaxAI/MiniMax-Music3",
+   "provider": "minimax-music3",
+   "backend_id": "abstractmusic:minimax-music3",
+   "downloaded": false,
+   "usable": false,
+   "remote": false,
+   "download_size_bytes": 28600000000
+  }
+ ]
+}

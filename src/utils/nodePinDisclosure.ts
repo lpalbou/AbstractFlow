@@ -148,9 +148,8 @@ const DEFAULT_PIN_VALUES_BY_NODE_TYPE: Record<string, PinValueMap> = {
     quality_preset: 'standard',
     speed: 1.0,
   },
-  generate_music: {
-    format: 'wav',
-  },
+  // generate_music: no default format (0.14.3). A format a flow carries is the author's choice and
+  // stays visible on the compact node; the model writes its own when none is named.
   transcribe_audio: {
     format: 'json',
     temperature: 0,
@@ -272,6 +271,10 @@ const GENERATION_TUNING_INPUTS = [
   'positive_styles',
   'negative_styles',
   'planning',
+  'allow_early_end',
+  'fade_out_s',
+  'structure_fill',
+  'silence_after_song_end',
 ];
 
 const PROVIDER_MODEL_INPUTS = [

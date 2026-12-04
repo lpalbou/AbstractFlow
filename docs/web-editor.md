@@ -990,6 +990,59 @@ Flow exposes media nodes only when Gateway advertises the corresponding capabili
 - Transcribe Audio
 - Listen Voice
 
+Generate Music offers the music backends and models the Gateway lists
+(`GET /api/gateway/audio/music/providers` and `/audio/music/models?provider=`),
+with no list kept in the editor: a backend a plugin registers appears without
+an editor release. The Properties drawer, the node, the Run dialog and the
+Models panel read these catalogs one way (`src/hooks/useMusicCatalog.ts`).
+
+- Provider: every registered backend, by the name the Gateway gives it. One
+  that cannot run on the gateway's machine is labelled "not usable here", with
+  the plugin's reason under it (no API key configured, runtime dependencies
+  are not installed ...). Empty is "Auto (Gateway default)": nothing is sent
+  and the Gateway's default applies. A name can be typed: the short name
+  (`minimax-music3`) or the registered backend id
+  (`abstractmusic:minimax-music3`); it is stored as typed and the Gateway
+  resolves it.
+- Model: every model the Gateway declares for that name, as it lists them,
+  each with its state in words on a line of its own: "Not downloaded · 9.6 GB"
+  (`downloaded: false`, with the size when the Gateway gives it),
+  "Downloaded · cannot run here" (`downloaded: true`, `usable: false`), "Cannot
+  run here" (`downloaded: null`, `usable: false`: a remote service or an
+  unknown download state, so no download is claimed). Every model stays
+  selectable and is kept as chosen; the node, the Properties drawer and the Run
+  dialog then say before the run that a run with it is refused, and for a model
+  not downloaded how to download it (a run never downloads weights; the editor
+  has no download button): in the gateway console's Multimodal tab, Outputs ›
+  Music, Configure (or Edit), choose the backend and the model, Save (this sets
+  it as the gateway's default music model), then Download on that row; or,
+  without changing the default, on the gateway's machine:
+  `abstractcore models download <backend> <model>`. The console's Models tab
+  does not list a music plugin's models. A Gateway that sends none of
+  these fields shows no state. A model id can be typed.
+- A name the Gateway refuses (one no plugin registers) keeps its value; the
+  Gateway's sentence, which lists the registered backends, is shown under the
+  picker, and a run with it fails with the Gateway's error.
+- Every request field a music backend reads is an input of the node:
+  `lyrics` (several lines with section tags: edit them in Properties; the node
+  shows them read-only with their line breaks marked), `duration_s`, `seed`,
+  `instrumental`, `bpm`, `keyscale`, `timesignature`, `vocal_language`,
+  `allow_early_end`, `fade_out_s`, `structure_fill`, `silence_after_song_end`
+  and the others in the [node catalog](workflow-node-catalog.md). A true/false
+  input left unset reads "The model's default" (nothing is sent; some models
+  default to on), never "False". `seed`, `num_inference_steps` and
+  `sample_rate` take whole numbers only. A backend that has no such option
+  refuses it. `extra` carries only a backend's own options the node has no
+  input for (sampling settings).
+- A new node names no `format`: the model writes its own (MiniMax-Music3 WAV,
+  ElevenLabs Music MP3); the field offers the formats the Gateway reports,
+  otherwise takes free text, and empty sends none. A flow saved with
+  `format: wav` keeps it and shows it on the compact node.
+- A finished step shows the song in the waveform player with the backend and
+  model that produced it, as the run reports them (`backend_id`, `model`,
+  `model_id_source`); the download keeps the artifact's own type (`.mp3` for
+  `audio/mpeg`, `.wav` for `audio/wav`).
+
 Generated outputs are Gateway artifacts. The run modal renders image/video/audio previews (audio in the shared ui-kit waveform player) and keeps the artifact content link available for open/download. When Gateway returns a media child run, Flow streams the child-run ledger and renders `abstract.progress` records for image, image-edit, image-upscale, video, and image-to-video runs when available.
 
 Unconnected artifact input pins expose a browser upload affordance directly on the node. Uploads go to Gateway and are stored as session-visible artifacts, then the node stores the canonical artifact ref as its pin default. Flow does not use server workspace paths for browser-local uploads.

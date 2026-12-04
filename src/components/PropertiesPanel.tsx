@@ -2,6 +2,10 @@
  * Properties panel for editing selected node configuration.
  */
 
+import { useMusicModels, useMusicProviders } from '../hooks/useMusicCatalog';
+import { musicCatalogEndpoints, musicModelRunNotice } from '../utils/musicCatalog';
+import { isWholeNumberPin, numberFieldValue } from '../utils/wholeNumberPins';
+import { OPTIONAL_FLAG_OPTIONS, OPTIONAL_FLAG_UNSET_LABEL, optionalFlagFromValue, optionalFlagValue } from '../utils/optionalFlag';
 import { MailNodeSection, PublishNodeSection } from './automation/MailNodeSection';
 import { LoadingLine } from './ReadState';
 import { NodeHelpModal } from './NodeHelpModal';
@@ -147,7 +151,6 @@ const DEFAULT_IMAGE_FORMATS = ['png', 'jpeg', 'webp'];
 const DEFAULT_VIDEO_FORMATS = ['mp4', 'mov', 'gif'];
 const DEFAULT_TTS_FORMATS = ['wav', 'mp3'];
 const DEFAULT_STT_FORMATS = ['json', 'text', 'verbose_json', 'srt', 'vtt'];
-const DEFAULT_MUSIC_FORMATS = ['wav', 'mp3', 'flac'];
 const DEFAULT_TTS_QUALITY_PRESETS: AfSelectOption[] = [
   { value: 'low', label: 'low latency' },
   { value: 'standard', label: 'standard' },
@@ -536,7 +539,8 @@ export function PropertiesPanel({ node }: PropertiesPanelProps) {
   const videoFormatOptions = formatValuesFrom(generatedVideoContract?.direct_endpoint?.formats, DEFAULT_VIDEO_FORMATS);
   const ttsFormatOptions = formatValuesFrom(generatedVoiceContract?.direct_endpoint?.formats, DEFAULT_TTS_FORMATS);
   const sttFormatOptions = formatValuesFrom(undefined, DEFAULT_STT_FORMATS);
-  const musicFormatOptions = formatValuesFrom(generatedMusicContract?.direct_endpoint?.formats, DEFAULT_MUSIC_FORMATS);
+  // Only what the gateway reports; none reported: the field is free text (empty = the model's own format).
+  const musicFormatOptions = formatValuesFrom(generatedMusicContract?.direct_endpoint?.formats, []);
   const gatewayReadiness = getGatewayFlowEditorReadiness(gatewayContracts);
   const providerDiscoveryEndpoint = gatewayContracts?.common?.discovery?.providers || '';
   const providerModelsEndpoint = gatewayContracts?.common?.discovery?.provider_models || '';
@@ -544,16 +548,7 @@ export function PropertiesPanel({ node }: PropertiesPanelProps) {
   const voiceCatalogEndpoint = gatewayContracts?.common?.discovery?.voice_voices || '';
   const ttsModelsEndpoint = gatewayContracts?.common?.discovery?.audio_speech_models || '';
   const sttModelsEndpoint = gatewayContracts?.common?.discovery?.audio_transcription_models || '';
-  const musicProvidersEndpoint =
-    gatewayContracts?.common?.discovery?.audio_music_providers ||
-    (typeof generatedMusicContract?.direct_endpoint?.providers_endpoint === 'string' ? generatedMusicContract.direct_endpoint.providers_endpoint : '');
-  const musicModelsEndpoint =
-    gatewayContracts?.common?.discovery?.audio_music_models ||
-    (typeof generatedMusicContract?.direct_endpoint?.provider_models_endpoint === 'string' ? generatedMusicContract.direct_endpoint.provider_models_endpoint : '');
-  const musicProviderModelsTask =
-    typeof generatedMusicContract?.direct_endpoint?.provider_models_task === 'string' && generatedMusicContract.direct_endpoint.provider_models_task.trim()
-      ? generatedMusicContract.direct_endpoint.provider_models_task.trim()
-      : 'text_to_music';
+  const musicEndpoints = useMemo(() => musicCatalogEndpoints(gatewayContracts), [gatewayContracts]);
   const generatedImageProviderModelsTask =
     typeof generatedImageContract?.direct_endpoint?.provider_models_task === 'string' && generatedImageContract.direct_endpoint.provider_models_task.trim()
       ? generatedImageContract.direct_endpoint.provider_models_task.trim()
@@ -595,8 +590,10 @@ export function PropertiesPanel({ node }: PropertiesPanelProps) {
   const [ttsModelOptions, setTtsModelOptions] = useState<string[]>([]);
   const [sttProviderOptions, setSttProviderOptions] = useState<string[]>([]);
   const [sttModelOptions, setSttModelOptions] = useState<string[]>([]);
-  const [musicProviderOptions, setMusicProviderOptions] = useState<string[]>([]);
-  const [musicModelOptions, setMusicModelOptions] = useState<string[]>([]);
+  // Music catalogs: the shared hooks (useMusicCatalog), asked once a music picker is shown or opened.
+  // `musicModelsAsked` is the provider name a picker asked models for (as the flow carries it).
+  const [musicCatalogWanted, setMusicCatalogWanted] = useState(false);
+  const [musicModelsAsked, setMusicModelsAsked] = useState('');
   const [imageProviderOptions, setImageProviderOptions] = useState<string[]>([]);
   const [imageModelOptions, setImageModelOptions] = useState<
     Array<{ provider: string; model: string; label: string; catalogTask?: string } & MediaModelParameterMetadata>
@@ -616,6 +613,11 @@ export function PropertiesPanel({ node }: PropertiesPanelProps) {
       scope: 'image' | 'tts' | 'stt' | 'music',
       options: { provider?: string; model?: string; task?: string; providersOnly?: boolean } = {}
     ) => {
+      if (scope === 'music') {
+        setMusicCatalogWanted(true);
+        if (options.provider !== undefined) setMusicModelsAsked(options.provider.trim());
+        return;
+      }
       setMediaCatalogRequest((prev) => ({
         seq: (prev?.seq || 0) + 1,
         scope,
@@ -626,6 +628,23 @@ export function PropertiesPanel({ node }: PropertiesPanelProps) {
       }));
     },
     []
+  );
+
+  // A Generate Music node's own provider (as it carries it) is asked for its models as soon as the
+  // drawer shows the node, so its pickers say what the gateway lists before they are opened.
+  const generateMusicNodeShown = node?.data.nodeType === 'generate_music';
+  const nodeMusicProvider = generateMusicNodeShown
+    ? stringFrom((node?.data.pinDefaults as Record<string, unknown> | undefined)?.music_provider) ||
+      stringFrom((node?.data.effectConfig as Record<string, unknown> | undefined)?.music_provider)
+    : '';
+  useEffect(() => {
+    setMusicModelsAsked('');
+  }, [node?.id]);
+  const musicProviders = useMusicProviders(musicEndpoints, musicCatalogWanted || generateMusicNodeShown);
+  const musicModels = useMusicModels(
+    musicEndpoints,
+    generateMusicNodeShown ? nodeMusicProvider : musicModelsAsked,
+    musicCatalogWanted || generateMusicNodeShown
   );
 
   // Tool discovery for agent nodes
@@ -910,7 +929,6 @@ export function PropertiesPanel({ node }: PropertiesPanelProps) {
         'provider_models',
         'tts_models_by_provider',
         'stt_models_by_provider',
-        'music_models_by_provider',
       ]).map((option) => option.value);
       if (typeof data?.active_model === 'string' && data.active_model.trim()) out.unshift(data.active_model.trim());
       return uniq(out);
@@ -1059,42 +1077,6 @@ export function PropertiesPanel({ node }: PropertiesPanelProps) {
       return;
     }
 
-    if (request.scope === 'music') {
-      if (!musicProvidersEndpoint && !musicModelsEndpoint) {
-        setMusicProviderOptions([]);
-        setMusicModelOptions([]);
-        setLoadingMediaModels(false);
-        return;
-      }
-      Promise.all([
-        musicProvidersEndpoint
-          ? gatewayJson<any>(
-              gatewayPath(musicProvidersEndpoint, {}, query({ task: musicProviderModelsTask })),
-              { timeoutMs: 5_000 }
-            ).catch(() => ({}))
-          : Promise.resolve({}),
-        musicModelsEndpoint
-          ? gatewayJson<any>(
-              gatewayPath(musicModelsEndpoint, {}, query({ task: musicProviderModelsTask, provider: request.provider })),
-              { timeoutMs: 30_000 }
-            ).catch(() => ({}))
-          : Promise.resolve({}),
-      ])
-        .then(([providerCatalog, modelCatalog]) => {
-          setMusicProviderOptions(
-            uniq([
-              ...providersFrom(providerCatalog, ['music_providers', 'providers', 'available_providers', 'provider_details'], ['models_by_provider']),
-              ...providersFrom(modelCatalog, ['music_providers', 'providers', 'available_providers'], ['models_by_provider']),
-            ])
-          );
-          setMusicModelOptions(modelsFrom(modelCatalog, 'models', 'data', 'provider_models', 'music_models'));
-        })
-        .catch(() => {
-          setMusicProviderOptions([]);
-          setMusicModelOptions([]);
-        })
-        .finally(() => setLoadingMediaModels(false));
-    }
   }, [
     gatewayCapabilitiesQuery.isError,
     gatewayCapabilitiesQuery.isLoading,
@@ -1102,9 +1084,6 @@ export function PropertiesPanel({ node }: PropertiesPanelProps) {
     voiceCatalogEndpoint,
     ttsModelsEndpoint,
     sttModelsEndpoint,
-    musicProvidersEndpoint,
-    musicModelsEndpoint,
-    musicProviderModelsTask,
     currentImageProviderModelsTask,
     visionProviderModelsEndpoint,
   ]);
@@ -1642,7 +1621,7 @@ export function PropertiesPanel({ node }: PropertiesPanelProps) {
     }
     if (scope === 'tts') return withGatewayDefaultOption(selectOptionsFromValues(ttsProviderOptions));
     if (scope === 'stt') return withGatewayDefaultOption(selectOptionsFromValues(sttProviderOptions));
-    if (scope === 'music') return withGatewayDefaultOption(selectOptionsFromValues(musicProviderOptions));
+    if (scope === 'music') return withGatewayDefaultOption(musicProviders.options);
     return [];
   };
 
@@ -1665,12 +1644,13 @@ export function PropertiesPanel({ node }: PropertiesPanelProps) {
     }
     if (scope === 'tts') return selectOptionsFromValues(ttsModelOptions);
     if (scope === 'stt') return selectOptionsFromValues(sttModelOptions);
-    if (scope === 'music') return selectOptionsFromValues(musicModelOptions);
+    if (scope === 'music') return musicModels.options;
     return [];
   };
 
   const catalogLoadingForScope = (scope: PinCatalogScope, options: AfSelectOption[]) => {
     if (scope === 'text') return loadingProviders || loadingModels;
+    if (scope === 'music') return (musicProviders.loading || musicModels.loading) && options.length === 0;
     return loadingMediaModels && options.length === 0;
   };
 
@@ -2610,16 +2590,18 @@ export function PropertiesPanel({ node }: PropertiesPanelProps) {
                     <label className="property-sublabel">{rowLabel}</label>
                     <AfSelect
                       value={currentProvider}
-                      options={withGatewayDefaultOption(selectOptionsFromValues(musicProviderOptions))}
-                      placeholder={loadingMediaModels ? 'Loading…' : 'Auto (Gateway default)'}
-                      loading={loadingMediaModels && musicProviderOptions.length === 0}
+                      options={withGatewayDefaultOption(musicProviders.options)}
+                      placeholder={musicProviders.loading ? 'Loading…' : 'Auto (Gateway default)'}
+                      loading={musicProviders.loading && musicProviders.options.length === 0}
+                      allowCustom
                       searchable
                       searchPlaceholder="Search music providers…"
                       clearable
                       minPopoverWidth={300}
                       onOpen={() => requestMediaCatalog('music')}
                       onChange={(value) => {
-                        const provider = normalizeMediaProvider(value || '');
+                        // Stored as chosen: the gateway resolves the name (short or registered id).
+                        const provider = String(value || '').trim();
                         patchMediaDefaults(
                           { music_provider: provider || undefined, music_model: undefined },
                           { music_provider: provider || undefined, music_model: undefined, provider: undefined, model: undefined }
@@ -2627,6 +2609,9 @@ export function PropertiesPanel({ node }: PropertiesPanelProps) {
                         if (provider) requestMediaCatalog('music', { provider });
                       }}
                     />
+                    {musicModels.refusal || musicProviders.refusal ? (
+                      <div className="property-error">{musicModels.refusal || musicProviders.refusal}</div>
+                    ) : null}
                   </div>
                 );
               }
@@ -2639,10 +2624,11 @@ export function PropertiesPanel({ node }: PropertiesPanelProps) {
                     <label className="property-sublabel">{rowLabel}</label>
                     <AfSelect
                       value={currentModel}
-                      options={selectOptionsFromValues(musicModelOptions)}
-                      placeholder={loadingMediaModels ? 'Loading…' : currentProvider ? 'Select music model…' : 'Pick provider first'}
+                      options={musicModels.options}
+                      placeholder={musicModels.loading ? 'Loading…' : currentProvider ? 'Select music model…' : 'Pick provider first'}
                       disabled={!currentProvider}
-                      loading={loadingMediaModels && musicModelOptions.length === 0}
+                      loading={musicModels.loading && musicModels.options.length === 0}
+                      allowCustom
                       searchable
                       searchPlaceholder="Search music models…"
                       clearable
@@ -2654,6 +2640,12 @@ export function PropertiesPanel({ node }: PropertiesPanelProps) {
                         patchMediaDefaults({ music_model: value || undefined }, { music_model: value || undefined, model: undefined })
                       }
                     />
+                    {musicModelRunNotice(musicModels.options, currentModel) ? (
+                      <div className="property-hint" role="note">
+                        <span aria-hidden="true">⚠ </span>
+                        {musicModelRunNotice(musicModels.options, currentModel)}
+                      </div>
+                    ) : null}
                   </div>
                 );
               }
@@ -2818,6 +2810,26 @@ export function PropertiesPanel({ node }: PropertiesPanelProps) {
                 );
               }
 
+              if (mediaNode && pin.id === 'format' && data.nodeType === 'generate_music') {
+                // No default: empty sends no format and the model writes its own.
+                const current = stringDefaultFor('format');
+                return (
+                  <div key={pin.id} className="property-group">
+                    <label className="property-sublabel">{rowLabel}</label>
+                    <AfSelect
+                      value={current}
+                      options={selectOptionsFromValues(current && !musicFormatOptions.includes(current) ? [current, ...musicFormatOptions] : musicFormatOptions)}
+                      placeholder="The model's own format"
+                      allowCustom
+                      searchable
+                      clearable
+                      minPopoverWidth={180}
+                      onChange={(value) => patchPinDefaults({ format: value || undefined })}
+                    />
+                  </div>
+                );
+              }
+
               if (mediaNode && pin.id === 'format') {
                 const fallback =
 		                  data.nodeType === 'generate_image' || data.nodeType === 'edit_image' || data.nodeType === 'image_to_image' || data.nodeType === 'upscale_image'
@@ -2834,9 +2846,7 @@ export function PropertiesPanel({ node }: PropertiesPanelProps) {
 	                      ? videoFormatOptions
 	                    : data.nodeType === 'generate_voice'
 	                      ? ttsFormatOptions
-                      : data.nodeType === 'generate_music'
-                        ? musicFormatOptions
-                        : sttFormatOptions;
+                      : sttFormatOptions;
                 const current = stringDefaultFor('format') || fallback;
                 return (
                   <div key={pin.id} className="property-group">
@@ -2997,6 +3007,25 @@ export function PropertiesPanel({ node }: PropertiesPanelProps) {
                 );
               }
 
+              if (pin.type === 'boolean' && data.nodeType === 'generate_music') {
+                // Unset is not false: nothing is sent and the model's own default applies (some
+                // default to on). Three choices, so an unset option never reads "False".
+                return (
+                  <div key={pin.id} className="property-group">
+                    <label className="property-sublabel">{rowLabel}</label>
+                    <AfSelect
+                      value={optionalFlagValue(raw)}
+                      options={OPTIONAL_FLAG_OPTIONS}
+                      placeholder={OPTIONAL_FLAG_UNSET_LABEL}
+                      searchable={false}
+                      clearable
+                      minPopoverWidth={200}
+                      onChange={(value) => setPinDefault(pin.id, optionalFlagFromValue(value))}
+                    />
+                  </div>
+                );
+              }
+
               if (pin.type === 'boolean') {
                 const checked = typeof raw === 'boolean' ? raw : false;
                 return (
@@ -3018,6 +3047,7 @@ export function PropertiesPanel({ node }: PropertiesPanelProps) {
               if (pin.type === 'number') {
                 const value = typeof raw === 'number' && Number.isFinite(raw) ? raw : '';
                 const isTtsSpeed = data.nodeType === 'generate_voice' && pin.id === 'speed';
+                const wholeNumber = isWholeNumberPin(data.nodeType, pin.id);
                 return (
                   <div key={pin.id} className="property-group">
                     <label className="property-sublabel">{rowLabel}</label>
@@ -3028,17 +3058,13 @@ export function PropertiesPanel({ node }: PropertiesPanelProps) {
                       min={isTtsSpeed ? 0.5 : undefined}
                       max={isTtsSpeed ? 2 : undefined}
                       placeholder={isTtsSpeed ? '1.0' : undefined}
+                      title={wholeNumber ? 'A whole number' : undefined}
                       onChange={(e) => {
-                        const v = e.target.value;
-                        if (!v) {
-                          setPinDefault(pin.id, undefined);
-                          return;
-                        }
-                        const n = Number(v);
-                        if (!Number.isFinite(n)) return;
-                        setPinDefault(pin.id, n);
+                        // A decimal on a whole-number pin is refused, as the runtime refuses it.
+                        const n = numberFieldValue(e.target.value, wholeNumber);
+                        if (n !== null) setPinDefault(pin.id, n);
                       }}
-                      step={isTtsSpeed ? 0.05 : 'any'}
+                      step={isTtsSpeed ? 0.05 : wholeNumber ? 1 : 'any'}
                     />
                   </div>
                 );
@@ -6288,7 +6314,7 @@ export function PropertiesPanel({ node }: PropertiesPanelProps) {
         } else if (taskValue === 'stt') {
           for (const item of sttProviderOptions) addOption(residencyProviderOptions, seenProviders, item);
         } else if (taskValue === 'music_generation') {
-          for (const item of musicProviderOptions) addOption(residencyProviderOptions, seenProviders, item);
+          for (const item of musicProviders.options) addOption(residencyProviderOptions, seenProviders, item.value, item.label);
         }
         addOption(residencyProviderOptions, seenProviders, providerValue);
 
@@ -6308,7 +6334,7 @@ export function PropertiesPanel({ node }: PropertiesPanelProps) {
         } else if (taskValue === 'stt') {
           for (const item of sttModelOptions) addOption(residencyModelOptions, seenModels, item);
         } else if (taskValue === 'music_generation') {
-          for (const item of musicModelOptions) addOption(residencyModelOptions, seenModels, item);
+          for (const item of musicModels.options) addOption(residencyModelOptions, seenModels, item.value, item.label);
         }
         addOption(residencyModelOptions, seenModels, modelValue);
 

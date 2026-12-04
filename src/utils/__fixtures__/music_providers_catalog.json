@@ -1,0 +1,229 @@
+{
+ "catalog": {
+  "contract": "gateway_catalog_v1",
+  "version": 1,
+  "kind": "providers",
+  "scope": "music",
+  "primary_items_field": "items",
+  "source": "abstractgateway.catalog",
+  "route_source": "abstractruntime.discovery_facade",
+  "available": true,
+  "route_available": true,
+  "upstream_source": "abstractmusic.local",
+  "task": "text_to_music"
+ },
+ "task": "text_to_music",
+ "providers": [
+  "minimax-music3"
+ ],
+ "available_providers": [
+  "minimax-music3"
+ ],
+ "items": [
+  {
+   "provider_id": "minimax-music3",
+   "display_name": "minimax-music3",
+   "capability": "music",
+   "tasks": [
+    "text_to_music"
+   ],
+   "local": true,
+   "remote": false,
+   "status": "available",
+   "backend_id": "abstractmusic:minimax-music3",
+   "installed": true,
+   "configured": true,
+   "selected": false,
+   "metadata": {
+    "models": [
+     "AbstractFramework/minimax-music3-4bit",
+     "AbstractFramework/minimax-music3-8bit",
+     "MiniMaxAI/MiniMax-Music3"
+    ],
+    "backend_kind": "minimax-music3",
+    "detail": ""
+   },
+   "usable": true,
+   "id": "minimax-music3",
+   "label": "minimax-music3",
+   "provider": "minimax-music3",
+   "name": "minimax-music3",
+   "registered": true,
+   "models": [
+    "AbstractFramework/minimax-music3-4bit",
+    "AbstractFramework/minimax-music3-8bit",
+    "MiniMaxAI/MiniMax-Music3"
+   ],
+   "downloaded_models": [
+    "AbstractFramework/minimax-music3-8bit"
+   ]
+  },
+  {
+   "provider_id": "acemusic",
+   "display_name": "acemusic",
+   "capability": "music",
+   "tasks": [
+    "text_to_music"
+   ],
+   "local": false,
+   "remote": true,
+   "status": "retired",
+   "backend_id": "abstractmusic:acemusic",
+   "installed": true,
+   "configured": false,
+   "selected": false,
+   "metadata": {
+    "models": [
+     "acemusic/ace-step-api"
+    ],
+    "backend_kind": "acemusic",
+    "detail": "The hosted ACE Music endpoint (https://api.acemusic.ai) has retired this API (HTTP 410); usable only with a self-hosted ACE-Step API server configured as music_acemusic_base_url (CLI: --acemusic-base-url)."
+   },
+   "usable": false,
+   "id": "acemusic",
+   "label": "acemusic",
+   "provider": "acemusic",
+   "name": "acemusic",
+   "registered": true,
+   "models": [
+    "acemusic/ace-step-api"
+   ]
+  },
+  {
+   "provider_id": "acestep",
+   "display_name": "acestep",
+   "capability": "music",
+   "tasks": [
+    "text_to_music",
+    "audio_to_audio",
+    "inpainting"
+   ],
+   "local": true,
+   "remote": false,
+   "status": "not-installed",
+   "backend_id": "abstractmusic:acestep",
+   "installed": false,
+   "configured": false,
+   "selected": true,
+   "metadata": {
+    "models": [
+     "ACE-Step/acestep-v15-xl-turbo-diffusers",
+     "ACE-Step/acestep-v15-xl-base-diffusers",
+     "ACE-Step/acestep-v15-xl-sft-diffusers",
+     "ACE-Step/Ace-Step1.5",
+     "ACE-Step/acestep-v15-base",
+     "ACE-Step/acestep-v15-sft"
+    ],
+    "backend_kind": "acestep",
+    "detail": "runtime dependencies are not installed"
+   },
+   "usable": false,
+   "id": "acestep",
+   "label": "acestep",
+   "provider": "acestep",
+   "name": "acestep",
+   "registered": true,
+   "models": [
+    "ACE-Step/acestep-v15-xl-turbo-diffusers",
+    "ACE-Step/acestep-v15-xl-base-diffusers",
+    "ACE-Step/acestep-v15-xl-sft-diffusers",
+    "ACE-Step/Ace-Step1.5",
+    "ACE-Step/acestep-v15-base",
+    "ACE-Step/acestep-v15-sft"
+   ],
+   "downloaded_models": [
+    "ACE-Step/acestep-v15-xl-turbo-diffusers",
+    "ACE-Step/acestep-v15-xl-base-diffusers",
+    "ACE-Step/acestep-v15-xl-sft-diffusers",
+    "ACE-Step/Ace-Step1.5"
+   ]
+  },
+  {
+   "provider_id": "elevenlabs-music",
+   "display_name": "elevenlabs-music",
+   "capability": "music",
+   "tasks": [
+    "text_to_music"
+   ],
+   "local": false,
+   "remote": true,
+   "status": "not-configured",
+   "backend_id": "abstractmusic:elevenlabs-music",
+   "installed": true,
+   "configured": false,
+   "selected": false,
+   "metadata": {
+    "models": [
+     "elevenlabs/music_v1"
+    ],
+    "backend_kind": "elevenlabs",
+    "detail": "no API key configured"
+   },
+   "usable": false,
+   "id": "elevenlabs-music",
+   "label": "elevenlabs-music",
+   "provider": "elevenlabs-music",
+   "name": "elevenlabs-music",
+   "registered": true,
+   "models": [
+    "elevenlabs/music_v1"
+   ]
+  },
+  {
+   "provider_id": "stable-audio-3",
+   "display_name": "stable-audio-3",
+   "capability": "music",
+   "tasks": [
+    "text_to_audio",
+    "text_to_music"
+   ],
+   "local": true,
+   "remote": false,
+   "status": "not-installed",
+   "backend_id": "abstractmusic:stable-audio-3",
+   "installed": false,
+   "configured": false,
+   "selected": false,
+   "metadata": {
+    "models": [
+     "stabilityai/stable-audio-3-medium",
+     "stabilityai/stable-audio-3-small-music"
+    ],
+    "backend_kind": "stable-audio-3",
+    "detail": "runtime dependencies are not installed"
+   },
+   "usable": false,
+   "id": "stable-audio-3",
+   "label": "stable-audio-3",
+   "provider": "stable-audio-3",
+   "name": "stable-audio-3",
+   "registered": true,
+   "models": [
+    "stabilityai/stable-audio-3-medium",
+    "stabilityai/stable-audio-3-small-music"
+   ],
+   "downloaded_models": [
+    "stabilityai/stable-audio-3-medium",
+    "stabilityai/stable-audio-3-small-music"
+   ]
+  },
+  {
+   "id": "stable-audio",
+   "label": "stable-audio",
+   "provider": "stable-audio",
+   "name": "stable-audio",
+   "usable": false,
+   "backend_id": "abstractmusic:stable-audio",
+   "registered": true
+  },
+  {
+   "id": "diffusers",
+   "label": "diffusers",
+   "provider": "diffusers",
+   "name": "diffusers",
+   "usable": false,
+   "backend_id": "abstractmusic:diffusers",
+   "registered": true
+  }
+ ]
+}

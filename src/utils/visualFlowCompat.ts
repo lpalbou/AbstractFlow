@@ -99,16 +99,13 @@ function normalizeLegacyMusicFacadeNode(node: VisualNode): VisualNode {
   const nextEffectConfig: Record<string, JsonValue> = { ...(effectConfig as Record<string, JsonValue>) };
   delete nextEffectConfig.output;
 
-  const runtimeProvider = asJsonValue(effectConfig.provider);
-  const runtimeModel = asJsonValue(effectConfig.model);
+  // The facade's own `provider`/`model` named the LLM of the old llm_call wrapper; a music run never
+  // read them (the backend and model are `music_provider` / `music_model`, from the output spec
+  // below), and the runtime refuses a generate_music key it does not read: they are not carried.
   delete nextEffectConfig.provider;
   delete nextEffectConfig.model;
-  if (runtimeProvider !== undefined && nextEffectConfig.runtime_provider === undefined) {
-    nextEffectConfig.runtime_provider = runtimeProvider;
-  }
-  if (runtimeModel !== undefined && nextEffectConfig.runtime_model === undefined) {
-    nextEffectConfig.runtime_model = runtimeModel;
-  }
+  delete nextEffectConfig.runtime_provider;
+  delete nextEffectConfig.runtime_model;
 
   const legacyBackend = asJsonValue(output.backend ?? output.music_backend ?? output.backend_music);
   if (typeof legacyBackend === 'string' && legacyBackend.trim()) {

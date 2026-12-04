@@ -6,6 +6,67 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## [Unreleased]
+
+## [0.14.3] - 2026-12-04
+
+Works with AbstractGateway 0.27.0 (which runs AbstractRuntime 0.24.0). The model states below come
+from that gateway; a 0.26.x gateway shows the same model list with no state. With an older runtime,
+the new inputs `allow_early_end`, `fade_out_s`, `structure_fill` and `silence_after_song_end` are not
+sent.
+
+### Added
+- Generate Music has an input for every request field a music backend reads: `allow_early_end`,
+  `fade_out_s`, `structure_fill` and `silence_after_song_end` join `lyrics`, `duration_s`, `seed`,
+  `instrumental`, `bpm`, `keyscale`, `timesignature`, `vocal_language` and the others. A backend
+  that has no such option refuses it. `extra` carries only a backend's own options that have no input
+  of their own (sampling settings).
+- The music model picker lists every model the gateway declares for the backend, with its state in
+  words on a line of its own under its name: "Not downloaded · 9.6 GB" (the size when the gateway
+  gives it), "Downloaded · cannot run here", or "Cannot run here" (a remote service, or a model whose
+  download state the gateway does not know: no download is claimed). No cause is added that the
+  gateway does not give. Every model stays selectable and is kept as chosen.
+- Before the run, the node, the Properties drawer and the Run dialog say when the chosen model cannot
+  run. For a model that is not downloaded they say how to download it: in the gateway console's
+  Multimodal tab, Outputs › Music (Configure, choose the model, Save, which makes it the gateway's
+  default music model, then Download), or, without changing the default, on the gateway's machine:
+  `abstractcore models download <backend> <model>`. A run never downloads weights.
+- A finished Generate Music step shows the backend and the model that produced the song, as the run
+  reports them (`backend_id`, `model`, `model_id_source`), next to the player.
+
+### Changed
+- The music pickers (Properties drawer, node, Run dialog, Models panel) show every backend the gateway
+  lists, as it names them, with no list kept in the editor; a backend that cannot run on the gateway's
+  machine reads "not usable here" with the plugin's reason under it.
+- A provider or model name can be typed (the short name `minimax-music3` or the registered id
+  `abstractmusic:minimax-music3`) and is stored exactly as typed; the gateway resolves it.
+- A Generate Music true/false input left unset reads "The model's default" (nothing is sent; some
+  models default to on). `seed`, `num_inference_steps` and `sample_rate` take whole numbers only.
+- An empty music provider reads "Auto (Gateway default)" everywhere, the Run dialog included.
+- A new Generate Music node names no output format: the model writes its own (MiniMax-Music3 WAV,
+  ElevenLabs Music MP3). The format field offers the formats the gateway reports, otherwise takes free
+  text; empty sends none.
+- **Migration**: a flow saved with `format: wav` on Generate Music keeps it (clear the field to use the
+  model's own format). A legacy Generate Music facade node loses its `provider` / `model` (the LLM of
+  the old wrapper, which a music run never read) instead of carrying them as `runtime_provider` /
+  `runtime_model`.
+
+### Fixed
+- Generate Music listed no models when the node carried the registered backend id
+  (`abstractmusic:minimax-music3`): the pickers now ask the gateway for the name as given and show its
+  answer as it is, without filtering it again by spelling.
+- A provider the gateway refuses was shown as an empty list. The Properties drawer and the Run dialog
+  now show the gateway's sentence (it lists the registered backends) and keep the value the flow
+  carries.
+- The node lower-cased a typed provider and stored it apart from the Properties drawer, so the two
+  could disagree; both now write the same value in the same places.
+- A saved `format` was hidden on the compact Generate Music node; it is shown.
+- Editing lyrics of several lines on the node joined them into one line. Text of several lines is shown
+  read-only on the node, its line breaks marked, and edited in Properties.
+- A generated audio artifact with no stated type was relabelled `audio/wav` and downloaded as `.wav`;
+  it keeps the type the gateway serves (`.mp3` for `audio/mpeg`). An audio file served as
+  `application/octet-stream` previews by its extension.
+
 ## [0.14.2] - 2026-11-10
 
 ### Changed
