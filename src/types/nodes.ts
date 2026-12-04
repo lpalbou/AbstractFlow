@@ -858,13 +858,13 @@ const CORE_NODES: NodeTemplate[] = [
     inputs: [
       { id: 'exec-in', label: '', type: 'execution' },
       { id: 'prompt', label: 'prompt', type: 'string', description: 'Music prompt.' },
-      { id: 'music_provider', label: 'provider', type: 'provider_music', description: 'Optional Gateway music backend/provider.' },
-      { id: 'music_model', label: 'model', type: 'model', description: 'Optional music model id for the selected music provider.' },
+      { id: 'music_provider', label: 'provider', type: 'provider_music', description: 'Optional music backend, as the gateway lists it: the registered backend id (abstractmusic:minimax-music3) or its short name (minimax-music3). One no plugin registers fails the run with the registered backends; another backend is never used instead. Empty: the backend that declares the named model, else the gateway default (output.music).' },
+      { id: 'music_model', label: 'model', type: 'model', description: 'Optional music model id (AbstractFramework/minimax-music3-8bit). A model the backend does not run fails the run; weights are never downloaded by a run.' },
       { id: 'lyrics', label: 'lyrics', type: 'string', description: 'Optional lyrics for vocal music backends.' },
       { id: 'duration_s', label: 'duration_s', type: 'number', description: 'Optional requested duration in seconds.' },
-      { id: 'format', label: 'format', type: 'string', description: 'wav, mp3, or flac.' },
-      { id: 'seed', label: 'seed', type: 'number' },
-      { id: 'num_inference_steps', label: 'steps', type: 'number' },
+      { id: 'format', label: 'format', type: 'string', description: 'Optional output format (wav, mp3, flac ...). Empty: the model writes its own; a format the model does not write fails the run.' },
+      { id: 'seed', label: 'seed', type: 'number', wholeNumber: true },
+      { id: 'num_inference_steps', label: 'steps', type: 'number', wholeNumber: true },
       { id: 'guidance_scale', label: 'guidance', type: 'number' },
       { id: 'instrumental', label: 'instrumental', type: 'boolean' },
       { id: 'enhance_prompt', label: 'enhance', type: 'boolean' },
@@ -873,7 +873,7 @@ const CORE_NODES: NodeTemplate[] = [
       { id: 'text_planner_mode', label: 'planner', type: 'string' },
       { id: 'vocal_language', label: 'language', type: 'string' },
       { id: 'negative_prompt', label: 'negative', type: 'string' },
-      { id: 'sample_rate', label: 'sample_rate', type: 'number' },
+      { id: 'sample_rate', label: 'sample_rate', type: 'number', wholeNumber: true },
       { id: 'bpm', label: 'bpm', type: 'number' },
       { id: 'keyscale', label: 'key', type: 'string' },
       { id: 'timesignature', label: 'time', type: 'string' },
@@ -881,7 +881,11 @@ const CORE_NODES: NodeTemplate[] = [
       { id: 'positive_styles', label: 'styles', type: 'array' },
       { id: 'negative_styles', label: 'avoid_styles', type: 'array' },
       { id: 'planning', label: 'planning', type: 'boolean' },
-      { id: 'extra', label: 'extra', type: 'object', description: 'Optional provider-specific music-generation options.' },
+      { id: 'allow_early_end', label: 'allow_early_end', type: 'boolean', description: 'Optional: the model may end the song before duration_s. A backend that has no such option refuses it.' },
+      { id: 'fade_out_s', label: 'fade_out_s', type: 'number', description: 'Optional fade-out at the end, in seconds. A backend that has no such option refuses it.' },
+      { id: 'structure_fill', label: 'structure_fill', type: 'boolean', description: 'Optional: add instrumental sections when the lyrics are too short for duration_s. A backend that has no such option refuses it.' },
+      { id: 'silence_after_song_end', label: 'silence_after_end', type: 'boolean', description: 'Optional: keep the silence after the song ends up to duration_s. A backend that has no such option refuses it.' },
+      { id: 'extra', label: 'extra', type: 'object', description: "Optional options of the backend's own that the node has no input for (sampling settings ...); a key the node has as an input is set there, not here." },
     ],
     outputs: [
       { id: 'exec-out', label: '', type: 'execution' },
@@ -3126,11 +3130,8 @@ export function createNodeData(template: NodeTemplate): FlowNodeData {
         speed: 1.0,
       },
     }),
-    ...(template.type === 'generate_music' && {
-      pinDefaults: {
-        format: 'wav',
-      },
-    }),
+    // generate_music: no format by default. The model writes its own (MiniMax-Music3 WAV, ElevenLabs Music
+    // MP3); a node that names one asks for exactly that.
     ...(template.type === 'transcribe_audio' && {
       pinDefaults: {
         format: 'json',

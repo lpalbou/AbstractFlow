@@ -55,6 +55,11 @@ import {
   upsertPythonAvailableVariablesComments,
 } from '../../utils/codegen';
 import AfSelect from '../inputs/AfSelect';
+import { useMusicModels, useMusicProviders } from '../../hooks/useMusicCatalog';
+import { musicCatalogEndpoints, musicModelRunNotice, musicOptionsWithCurrent } from '../../utils/musicCatalog';
+import { isMultilineText, MULTILINE_PIN_TITLE, oneLinePreview } from '../../utils/multilineText';
+import { OPTIONAL_FLAG_OPTIONS, OPTIONAL_FLAG_UNSET_LABEL, optionalFlagFromValue, optionalFlagValue } from '../../utils/optionalFlag';
+import { isWholeNumberPin, numberFieldValue } from '../../utils/wholeNumberPins';
 import AfMultiSelect from '../inputs/AfMultiSelect';
 import {
   codePermissionOptions,
@@ -165,7 +170,6 @@ const DEFAULT_TTS_QUALITY_PRESETS: SelectOption[] = [
 ];
 const OPENAI_TTS_FORMATS = ['mp3', 'opus', 'aac', 'flac', 'wav', 'pcm'];
 const DEFAULT_STT_FORMATS = ['json', 'text', 'verbose_json', 'srt', 'vtt'];
-const DEFAULT_MUSIC_FORMATS = ['wav', 'mp3', 'flac'];
 const ANSWER_USER_LEVEL_OPTIONS: SelectOption[] = [
   { value: 'message', label: 'message' },
   { value: 'warning', label: 'warning' },
@@ -1575,16 +1579,7 @@ export const BaseNode = memo(function BaseNode({
   const voiceCatalogEndpoint = mediaDiscovery.voice_voices || '';
   const ttsModelsEndpoint = mediaDiscovery.audio_speech_models || '';
   const sttModelsEndpoint = mediaDiscovery.audio_transcription_models || '';
-  const musicProvidersEndpoint =
-    mediaDiscovery.audio_music_providers ||
-    (typeof generatedMusicContract?.direct_endpoint?.providers_endpoint === 'string' ? generatedMusicContract.direct_endpoint.providers_endpoint : '');
-  const musicModelsEndpoint =
-    mediaDiscovery.audio_music_models ||
-    (typeof generatedMusicContract?.direct_endpoint?.provider_models_endpoint === 'string' ? generatedMusicContract.direct_endpoint.provider_models_endpoint : '');
-  const musicProviderModelsTask =
-    typeof generatedMusicContract?.direct_endpoint?.provider_models_task === 'string' && generatedMusicContract.direct_endpoint.provider_models_task.trim()
-      ? generatedMusicContract.direct_endpoint.provider_models_task.trim()
-      : 'text_to_music';
+  const musicEndpoints = useMemo(() => musicCatalogEndpoints(gatewayContracts), [gatewayContracts]);
   const generatedImageProviderModelsTask =
     typeof generatedImageContract?.direct_endpoint?.provider_models_task === 'string' && generatedImageContract.direct_endpoint.provider_models_task.trim()
       ? generatedImageContract.direct_endpoint.provider_models_task.trim()
@@ -1644,8 +1639,19 @@ export const BaseNode = memo(function BaseNode({
   const [ttsModelOptions, setTtsModelOptions] = useState<MediaModelOption[]>([]);
   const [sttProviderOptions, setSttProviderOptions] = useState<SelectOption[]>([]);
   const [sttModelOptions, setSttModelOptions] = useState<MediaModelOption[]>([]);
-  const [musicProviderOptions, setMusicProviderOptions] = useState<SelectOption[]>([]);
-  const [musicModelOptions, setMusicModelOptions] = useState<MediaModelOption[]>([]);
+  // Music catalogs: the shared hooks (useMusicCatalog). A music picker asks for them on open; a
+  // Generate Music node asks for the models of the provider it carries.
+  const [musicCatalogWanted, setMusicCatalogWanted] = useState(false);
+  const [musicModelsAsked, setMusicModelsAsked] = useState('');
+  const musicResidency = isModelResidencyNode && selectedResidencyTask === 'music_generation';
+  const musicCatalogShown = isGenerateMusicNode || musicResidency || musicCatalogWanted;
+  const musicProviders = useMusicProviders(musicEndpoints, musicCatalogShown);
+  // The models of the name the node carries, asked as given (the gateway resolves it).
+  const musicModels = useMusicModels(
+    musicEndpoints,
+    isGenerateMusicNode ? selectedMusicProvider : musicResidency ? selectedResidencyProvider : musicModelsAsked,
+    musicCatalogShown
+  );
   const [voiceOptions, setVoiceOptions] = useState<MediaModelOption[]>([]);
   const [profileOptions, setProfileOptions] = useState<MediaModelOption[]>([]);
   const [ttsFormatsByProvider, setTtsFormatsByProvider] = useState<ProviderOptionMap>({});
@@ -1711,6 +1717,11 @@ export const BaseNode = memo(function BaseNode({
     });
   }, []);
   const requestMediaCatalog = useCallback((scope: MediaCatalogScope, options: Omit<MediaCatalogRequest, 'seq' | 'scope'> = {}) => {
+    if (scope === 'music') {
+      setMusicCatalogWanted(true);
+      if (options.provider !== undefined) setMusicModelsAsked(options.provider.trim());
+      return;
+    }
     const requestKey = mediaCatalogRequestKey(scope, options);
     if (queuedMediaCatalogRequestKeysRef.current.has(requestKey) || activeMediaCatalogRequestKeysRef.current.has(requestKey)) return;
     queuedMediaCatalogRequestKeysRef.current.add(requestKey);
@@ -1778,15 +1789,6 @@ export const BaseNode = memo(function BaseNode({
       sttModelsEndpoint
     ) {
       requestMediaCatalog('stt', { providersOnly: true });
-      return;
-    }
-    if (
-      visibleMediaProviderCatalogScopes.includes('music') &&
-      musicProviderOptions.length === 0 &&
-      !hasLoadedMediaCatalog('music', 'providers') &&
-      musicProvidersEndpoint
-    ) {
-      requestMediaCatalog('music', { providersOnly: true });
     }
   }, [
     currentVisionProviderModelsTask,
@@ -1796,8 +1798,6 @@ export const BaseNode = memo(function BaseNode({
     isModelResidencyNode,
     mediaCapabilitiesQuery.isLoading,
     mediaLoading,
-    musicProvidersEndpoint,
-    musicProviderOptions.length,
     requestMediaCatalog,
     selected,
     selectedResidencyTask,
@@ -1895,24 +1895,13 @@ export const BaseNode = memo(function BaseNode({
       return sttProviderOptions.map((option) => ({ value: option.value, label: option.label }));
     }
     if (selectedResidencyTask === 'music_generation') {
-      const seen = new Set<string>();
-      const out: SelectOption[] = [];
-      const add = (value: string, label?: string) => {
-        const clean = normalizeMediaProvider(value);
-        if (!clean || seen.has(clean)) return;
-        seen.add(clean);
-        out.push({ value: clean, label: label || clean });
-      };
-      for (const option of musicProviderOptions) add(option.value, option.label);
-      if (selectedMusicProvider) add(selectedMusicProvider);
-      if (selectedResidencyProvider) add(selectedResidencyProvider);
-      return out;
+      return musicOptionsWithCurrent(musicProviders.options, selectedResidencyProvider);
     }
     if (selectedResidencyTask === 'text_generation') {
       return providers.map((p) => ({ value: p.name, label: p.display_name || p.name }));
     }
     return selectedResidencyProvider ? [{ value: selectedResidencyProvider, label: selectedResidencyProvider }] : [];
-  }, [imageProviderOptions, musicProviderOptions, providers, selectedMusicProvider, selectedResidencyProvider, selectedResidencyTask, sttProviderOptions, ttsProviderOptions]);
+  }, [imageProviderOptions, musicProviders.options, providers, selectedResidencyProvider, selectedResidencyTask, sttProviderOptions, ttsProviderOptions]);
   const visibleTtsModelOptions = useMemo(() => {
     const baseOptions = selectedTtsProvider
       ? ttsModelOptions.filter((option) => normalizeMediaProvider(option.provider) === normalizeMediaProvider(selectedTtsProvider))
@@ -1982,25 +1971,20 @@ export const BaseNode = memo(function BaseNode({
       : sttModelOptions;
     return options.map((option) => ({ value: option.model, label: option.label }));
   }, [selectedSttProvider, sttModelOptions]);
-  const visibleMusicModelOptions = useMemo(() => {
-    const options = selectedMusicProvider
-      ? musicModelOptions.filter((option) => normalizeMediaProvider(option.provider) === normalizeMediaProvider(selectedMusicProvider))
-      : musicModelOptions;
-    return options.map((option) => ({ value: option.model, label: option.label }));
-  }, [musicModelOptions, selectedMusicProvider]);
-  const visibleMusicProviderOptions = useMemo(() => {
-    const seen = new Set<string>();
-    const out: SelectOption[] = [];
-    const add = (value: string, label?: string) => {
-      const clean = normalizeMediaProvider(value);
-      if (!clean || seen.has(clean)) return;
-      seen.add(clean);
-      out.push({ value: clean, label: label || clean });
-    };
-    for (const option of musicProviderOptions) add(option.value, option.label);
-    if (selectedMusicProvider) add(selectedMusicProvider);
-    return out;
-  }, [musicProviderOptions, selectedMusicProvider]);
+  // As the gateway lists them, plus the value the node carries (a typed or refused name is kept).
+  const visibleMusicModelOptions = useMemo(
+    () => musicOptionsWithCurrent(musicModels.options, isModelResidencyNode ? selectedResidencyModel : selectedMusicModel),
+    [isModelResidencyNode, musicModels.options, selectedMusicModel, selectedResidencyModel]
+  );
+  // Said on the node before the run: the model chosen is one the gateway lists as not downloaded.
+  const musicModelNotice = useMemo(
+    () => (isGenerateMusicNode ? musicModelRunNotice(musicModels.options, selectedMusicModel) : ''),
+    [isGenerateMusicNode, musicModels.options, selectedMusicModel]
+  );
+  const visibleMusicProviderOptions = useMemo(
+    () => musicOptionsWithCurrent(musicProviders.options, selectedMusicProvider),
+    [musicProviders.options, selectedMusicProvider]
+  );
   const residencyModelOptions = useMemo(() => {
     if (
       selectedResidencyTask === 'image_generation' ||
@@ -2071,7 +2055,8 @@ export const BaseNode = memo(function BaseNode({
   );
   const sttFormatOptions = useMemo(() => formatOptionsFrom(undefined, DEFAULT_STT_FORMATS), []);
   const musicFormatOptions = useMemo(
-    () => formatOptionsFrom(generatedMusicContract?.direct_endpoint?.formats, DEFAULT_MUSIC_FORMATS),
+    // Only what the gateway reports; none reported: free text (empty = the model's own format).
+    () => formatOptionsFrom(generatedMusicContract?.direct_endpoint?.formats, []),
     [generatedMusicContract?.direct_endpoint?.formats]
   );
   const videoFormatOptions = useMemo(
@@ -2122,12 +2107,13 @@ export const BaseNode = memo(function BaseNode({
                 ? sttModelOptions
                     .filter((option) => !normalizedProvider || normalizeMediaProvider(option.provider) === normalizedProvider)
                     .map((option) => ({ value: option.model, label: option.label }))
-                : musicModelOptions
-                    .filter((option) => !normalizedProvider || normalizeMediaProvider(option.provider) === normalizedProvider)
-                    .map((option) => ({ value: option.model, label: option.label }));
+                : // music: the gateway's list for the name a picker last asked for, as it answered it
+                  provider.trim() === musicModelsAsked
+                  ? musicModels.options
+                  : [];
       return withCurrentOption(options, current);
     },
-    [currentVisionProviderModelsTask, decisionCatalog, imageModelOptions, modelOptions, musicModelOptions, sttModelOptions, ttsModelOptions]
+    [currentVisionProviderModelsTask, decisionCatalog, imageModelOptions, modelOptions, musicModels.options, musicModelsAsked, sttModelOptions, ttsModelOptions]
   );
 
   const mediaCatalogLoading = useCallback(
@@ -2155,18 +2141,20 @@ export const BaseNode = memo(function BaseNode({
     (scope: PinCatalogScope) => {
       if (scope === 'text') return providersQuery.isLoading;
       if (scope === 'decision') return decisionCatalogQuery.isLoading;
+      if (scope === 'music') return mediaCapabilitiesQuery.isLoading || musicProviders.loading;
       return mediaCapabilitiesQuery.isLoading || mediaCatalogLoading(scope, 'providers');
     },
-    [decisionCatalogQuery.isLoading, mediaCapabilitiesQuery.isLoading, mediaCatalogLoading, providersQuery.isLoading]
+    [decisionCatalogQuery.isLoading, mediaCapabilitiesQuery.isLoading, mediaCatalogLoading, musicProviders.loading, providersQuery.isLoading]
   );
 
   const modelCatalogLoading = useCallback(
     (scope: PinCatalogScope) => {
       if (scope === 'text') return modelsQuery.isLoading;
       if (scope === 'decision') return decisionCatalogQuery.isLoading;
+      if (scope === 'music') return mediaCapabilitiesQuery.isLoading || musicModels.loading;
       return mediaCapabilitiesQuery.isLoading || mediaCatalogLoading(scope, 'models');
     },
-    [decisionCatalogQuery.isLoading, mediaCapabilitiesQuery.isLoading, mediaCatalogLoading, modelsQuery.isLoading]
+    [decisionCatalogQuery.isLoading, mediaCapabilitiesQuery.isLoading, mediaCatalogLoading, modelsQuery.isLoading, musicModels.loading]
   );
 
   const requestProviderCatalogForScope = useCallback(
@@ -2417,14 +2405,6 @@ export const BaseNode = memo(function BaseNode({
         const ttsProviderListQuery = queryFor(undefined, undefined, true);
         const sttQuery = queryFor(request.provider, undefined, request.providersOnly);
         const sttProviderListQuery = queryFor(undefined, undefined, true);
-        const musicProviderListQuery = {
-          task: musicProviderModelsTask,
-          ...queryFor(undefined, undefined, true),
-        };
-        const musicModelQuery = {
-          task: musicProviderModelsTask,
-          ...queryFor(request.provider, undefined, request.providersOnly),
-        };
         const optionalCatalog = <T,>(promise: Promise<T>): Promise<T | null> =>
           promise.catch((err) => {
             console.warn('[BaseNode] optional media catalog request failed', err);
@@ -2442,9 +2422,6 @@ export const BaseNode = memo(function BaseNode({
           voiceCatalogEndpoint;
         const shouldFetchSttProviders =
           request.scope === 'stt' && Boolean(sttModelsEndpoint) && (request.providersOnly || request.includeProviders);
-        const shouldFetchMusicProviders =
-          request.scope === 'music' && musicProvidersEndpoint && (request.providersOnly || request.includeProviders || !request.provider);
-        const shouldFetchMusicModels = request.scope === 'music' && !request.providersOnly && musicModelsEndpoint;
         const shouldFetchImageProviders =
           request.scope === 'image' && visionProviderModelsEndpoint && (request.providersOnly || request.includeProviders || !request.provider);
         const shouldFetchImageModels = request.scope === 'image' && !request.providersOnly && request.provider && visionProviderModelsEndpoint;
@@ -2454,8 +2431,6 @@ export const BaseNode = memo(function BaseNode({
           speechCatalog,
           sttProvidersCatalog,
           transcriptionCatalog,
-          musicProvidersCatalog,
-          musicModelsCatalog,
           visionProvidersCatalog,
           visionProviderCatalog,
           visionModelCatalog,
@@ -2480,12 +2455,6 @@ export const BaseNode = memo(function BaseNode({
           request.scope === 'stt' && !request.providersOnly && sttModelsEndpoint
             ? optionalCatalog(gatewayJson<Record<string, unknown>>(gatewayPath(sttModelsEndpoint, {}, sttQuery), { timeoutMs: 30_000 }))
             : Promise.resolve(null),
-          shouldFetchMusicProviders
-            ? optionalCatalog(gatewayJson<Record<string, unknown>>(gatewayPath(musicProvidersEndpoint, {}, musicProviderListQuery), { timeoutMs: 5_000 }))
-            : Promise.resolve(null),
-          shouldFetchMusicModels
-            ? optionalCatalog(gatewayJson<Record<string, unknown>>(gatewayPath(musicModelsEndpoint, {}, musicModelQuery), { timeoutMs: 30_000 }))
-            : Promise.resolve(null),
           shouldFetchImageProviders
             ? optionalCatalog(gatewayJson<Record<string, unknown>>(gatewayPath(visionProviderModelsEndpoint, {}, imageProviderListQuery), { timeoutMs: 5_000 }))
             : Promise.resolve(null),
@@ -2501,20 +2470,16 @@ export const BaseNode = memo(function BaseNode({
         const nextProfileOptions: MediaModelOption[] = [];
         const nextTtsProviders: SelectOption[] = [];
         const nextSttProviders: SelectOption[] = [];
-        const nextMusicProviders: SelectOption[] = [];
         const nextTtsModels: MediaModelOption[] = [];
         const nextSttModels: MediaModelOption[] = [];
-        const nextMusicModels: MediaModelOption[] = [];
         const nextImageModels: MediaModelOption[] = [];
         const nextImageProviders: SelectOption[] = [];
         const seenVoices = new Set<string>();
         const seenProfiles = new Set<string>();
         const seenTtsProviders = new Set<string>();
         const seenSttProviders = new Set<string>();
-        const seenMusicProviders = new Set<string>();
         const seenTtsModels = new Set<string>();
         const seenSttModels = new Set<string>();
-        const seenMusicModels = new Set<string>();
         const seenImageModels = new Set<string>();
         const seenImageProviders = new Set<string>();
 
@@ -2651,23 +2616,6 @@ export const BaseNode = memo(function BaseNode({
           appendProviderValueMap(nextSttModels, seenSttModels, transcriptionRecord.models_by_provider || transcriptionRecord.stt_models_by_provider);
         }
 
-        const scanMusicPayload = (payload: unknown) => {
-          const record = asRecord(payload);
-          if (!record) return;
-          addProvidersFromArray(nextMusicProviders, seenMusicProviders, asArray(record.providers));
-          addProvidersFromArray(nextMusicProviders, seenMusicProviders, asArray(record.available_providers));
-          addProvidersFromArray(nextMusicProviders, seenMusicProviders, asArray(record.music_providers));
-          addProvidersFromArray(nextMusicProviders, seenMusicProviders, asArray(record.provider_details));
-          const rootProvider = text(record.provider, record.engine_id, record.backend, record.active_provider, record.selected_backend);
-          addProvider(nextMusicProviders, seenMusicProviders, rootProvider);
-          appendImageModels(nextMusicModels, seenMusicModels, asArray(record.models), rootProvider);
-          appendImageModels(nextMusicModels, seenMusicModels, asArray(record.available_models), rootProvider);
-          appendImageModels(nextMusicModels, seenMusicModels, asArray(record.provider_models), rootProvider);
-          appendProviderValueMap(nextMusicModels, seenMusicModels, record.models_by_provider);
-        };
-        scanMusicPayload(musicProvidersCatalog);
-        scanMusicPayload(musicModelsCatalog);
-        for (const option of nextMusicModels) addProvider(nextMusicProviders, seenMusicProviders, option.provider);
 
         scanImagePayload(nextImageModels, seenImageModels, nextImageProviders, seenImageProviders, visionProvidersCatalog);
         scanImagePayload(nextImageModels, seenImageModels, nextImageProviders, seenImageProviders, visionProviderCatalog);
@@ -2682,17 +2630,13 @@ export const BaseNode = memo(function BaseNode({
               ? Boolean(voiceProvidersCatalog || speechCatalog || voiceCatalog)
               : request.scope === 'stt'
                 ? Boolean(sttProvidersCatalog || transcriptionCatalog)
-                : request.scope === 'music'
-                  ? Boolean(musicProvidersCatalog || musicModelsCatalog)
-                  : Boolean(visionProvidersCatalog || visionProviderCatalog || visionModelCatalog);
+                : Boolean(visionProvidersCatalog || visionProviderCatalog || visionModelCatalog);
           const modelCatalogReturned =
             request.scope === 'tts'
               ? Boolean(speechCatalog || voiceCatalog)
               : request.scope === 'stt'
                 ? Boolean(transcriptionCatalog)
-                : request.scope === 'music'
-                  ? Boolean(musicModelsCatalog)
-                  : Boolean(visionProviderCatalog || visionModelCatalog);
+                : Boolean(visionProviderCatalog || visionModelCatalog);
           const voiceCatalogReturned = request.scope === 'tts' && Boolean(voiceCatalog);
           if ((request.providersOnly || request.includeProviders || !request.provider) && providerCatalogReturned) {
             loadedKeys.push(mediaCatalogLoadedKey(request.scope, 'providers', '', '', request.scope === 'image' ? imageTask : ''));
@@ -2731,14 +2675,6 @@ export const BaseNode = memo(function BaseNode({
               setSttModelOptions((prev) => replaceMediaOptionsForProvider(prev, nextSttModels, request.provider || ''));
             }
           }
-          if (request.scope === 'music') {
-            if (request.providersOnly || request.includeProviders || !request.provider || nextMusicProviders.length > 0) {
-              setMusicProviderOptions((prev) => mergeSelectOptions(prev, nextMusicProviders));
-            }
-            if (!request.providersOnly) {
-              setMusicModelOptions((prev) => replaceMediaOptionsForProvider(prev, nextMusicModels, request.provider || ''));
-            }
-          }
           if (request.scope === 'image') {
             if (request.providersOnly || request.includeProviders || !request.provider || nextImageProviders.length > 0) {
               setImageProviderCatalogOptions((prev) => mergeSelectOptions(prev, nextImageProviders));
@@ -2766,10 +2702,6 @@ export const BaseNode = memo(function BaseNode({
             setSttProviderOptions([]);
             if (!request.providersOnly) setSttModelOptions([]);
           }
-          if (request.scope === 'music') {
-            setMusicProviderOptions([]);
-            if (!request.providersOnly) setMusicModelOptions([]);
-          }
           if (request.scope === 'image') {
             setImageProviderCatalogOptions([]);
             if (!request.providersOnly) setImageModelOptions([]);
@@ -2796,9 +2728,6 @@ export const BaseNode = memo(function BaseNode({
     voiceCatalogEndpoint,
     ttsModelsEndpoint,
     sttModelsEndpoint,
-    musicProvidersEndpoint,
-    musicModelsEndpoint,
-    musicProviderModelsTask,
     generatedImageProviderModelsTask,
     visionProviderModelsEndpoint,
     visionModelsEndpoint,
@@ -3152,21 +3081,34 @@ export const BaseNode = memo(function BaseNode({
     [data.effectConfig, id, requestMediaCatalog, updateNodeData]
   );
 
-  const setMusicProviderSelection = useCallback(
-    (provider: string | null | undefined) => {
-      const clean = provider ? normalizeMediaProvider(provider) : '';
+  // The node's music backend and model are written where the Properties drawer writes them (the pin
+  // default and the effect config), as chosen: the gateway resolves a name, the editor never re-spells it.
+  const setMusicSelection = useCallback(
+    (patch: { music_provider?: string; music_model?: string }) => {
+      const nextDefaults = { ...((data.pinDefaults || {}) as Record<string, JsonValue>) };
+      const nextEffect = { ...((data.effectConfig || {}) as Record<string, unknown>) };
+      for (const [key, value] of Object.entries(patch)) {
+        const clean = String(value || '').trim();
+        if (clean) {
+          nextDefaults[key] = clean;
+          nextEffect[key] = clean;
+        } else {
+          delete nextDefaults[key];
+          delete nextEffect[key];
+        }
+      }
+      delete nextEffect.provider;
+      delete nextEffect.model;
       updateNodeData(id, {
-        effectConfig: {
-          ...(data.effectConfig || {}),
-          music_provider: clean || undefined,
-          provider: undefined,
-          music_model: undefined,
-          model: undefined,
-        } as FlowNodeData['effectConfig'],
+        pinDefaults: nextDefaults as FlowNodeData['pinDefaults'],
+        effectConfig: nextEffect as FlowNodeData['effectConfig'],
       });
-      if (clean) requestMediaCatalog('music', { provider: clean });
     },
-    [data.effectConfig, id, requestMediaCatalog, updateNodeData]
+    [data.effectConfig, data.pinDefaults, id, updateNodeData]
+  );
+  const setMusicProviderSelection = useCallback(
+    (provider: string | null | undefined) => setMusicSelection({ music_provider: provider || '', music_model: '' }),
+    [setMusicSelection]
   );
 
   const setModelResidencyPatch = useCallback(
@@ -5498,10 +5440,11 @@ export const BaseNode = memo(function BaseNode({
                       key="music-provider"
                       variant="pin"
                       value={selectedMusicProvider}
-                      placeholder={mediaLoading || mediaCapabilitiesQuery.isLoading ? 'Loading…' : 'Auto (Gateway default)'}
+                      placeholder={musicProviders.loading || mediaCapabilitiesQuery.isLoading ? 'Loading…' : 'Auto (Gateway default)'}
                       options={withGatewayDefaultOption(visibleMusicProviderOptions)}
                       disabled={mediaCapabilitiesQuery.isLoading}
-                      loading={mediaLoading || mediaCapabilitiesQuery.isLoading}
+                      loading={musicProviders.loading || mediaCapabilitiesQuery.isLoading}
+                      allowCustom
                       searchable
                       searchPlaceholder="Search music providers…"
                       clearable
@@ -5518,10 +5461,11 @@ export const BaseNode = memo(function BaseNode({
                       key="music-model"
                       variant="pin"
                       value={selectedMusicModel}
-                      placeholder={mediaLoading || mediaCapabilitiesQuery.isLoading ? 'Loading…' : selectedMusicProvider ? 'Select…' : 'Auto (Gateway default)'}
+                      placeholder={musicModels.loading || mediaCapabilitiesQuery.isLoading ? 'Loading…' : selectedMusicProvider ? 'Select…' : 'Auto (Gateway default)'}
                       options={visibleMusicModelOptions}
                       disabled={mediaCapabilitiesQuery.isLoading || !selectedMusicProvider}
-                      loading={mediaCapabilitiesQuery.isLoading || (mediaLoading && visibleMusicModelOptions.length === 0)}
+                      loading={mediaCapabilitiesQuery.isLoading || (musicModels.loading && visibleMusicModelOptions.length === 0)}
+                      allowCustom
                       searchable
                       searchPlaceholder="Search music models…"
                       clearable
@@ -5529,12 +5473,30 @@ export const BaseNode = memo(function BaseNode({
                       onOpen={() => {
                         if (selectedMusicProvider) requestMediaCatalog('music', { provider: selectedMusicProvider });
                       }}
-                      onChange={(v) => setEffectConfigPatch({ music_model: v || undefined, model: undefined })}
+                      onChange={(v) => setMusicSelection({ music_model: v || '' })}
                     />
                   );
                 }
 
-	                if ((isImageFormatPin || isVideoFormatPin || isTtsFormatPin || isSttFormatPin || isMusicFormatPin) && !connected) {
+	                if (isMusicFormatPin && !connected) {
+	                  // No default: empty sends no format and the model writes its own.
+	                  const raw = pinDefaults.format;
+	                  const currentFormat = typeof raw === 'string' ? raw.trim() : '';
+	                  controls.push(
+	                    <AfSelect
+	                      key="media-format"
+	                      variant="pin"
+	                      value={currentFormat}
+	                      placeholder="model's own"
+	                      options={currentFormat && !musicFormatOptions.some((o) => o.value === currentFormat) ? [{ value: currentFormat, label: currentFormat }, ...musicFormatOptions] : musicFormatOptions}
+	                      allowCustom
+	                      searchable
+	                      clearable
+	                      minPopoverWidth={180}
+	                      onChange={(v) => setPinDefault('format', v || undefined)}
+	                    />
+	                  );
+	                } else if ((isImageFormatPin || isVideoFormatPin || isTtsFormatPin || isSttFormatPin) && !connected) {
 	                  const fallbackFormat = isImageFormatPin ? 'png' : isVideoFormatPin ? 'mp4' : isSttFormatPin ? 'json' : 'wav';
 	                  const options = isImageFormatPin
 	                    ? imageFormatOptions
@@ -5542,8 +5504,6 @@ export const BaseNode = memo(function BaseNode({
 	                      ? videoFormatOptions
 	                    : isTtsFormatPin
                       ? ttsFormatOptions
-                      : isMusicFormatPin
-                        ? musicFormatOptions
                       : sttFormatOptions;
                   const raw = pinDefaults.format;
                   const currentFormat = typeof raw === 'string' && raw.trim() ? raw.trim() : fallbackFormat;
@@ -5700,6 +5660,9 @@ export const BaseNode = memo(function BaseNode({
                       <LiteralKindTag key="pin-type-tag" kind={tagKind} title={tagTitle} invalid={Boolean(literalProblem)} />
                     );
                   } else if (pin.type === 'string') {
+                    // A one-line field drops line breaks from what it holds: text of several lines
+                    // (lyrics with section tags) is shown here read-only and edited in Properties.
+                    const multiline = isMultilineText(raw);
                     controls.push(
                       <input
                         key="pin-default"
@@ -5708,14 +5671,17 @@ export const BaseNode = memo(function BaseNode({
                           isSwitchNode && pin.id === 'value' && 'af-pin-input--switch-value'
                         )}
                         type="text"
-                        value={typeof raw === 'string' ? raw : ''}
+                        value={typeof raw === 'string' ? (multiline ? oneLinePreview(raw) : raw) : ''}
                         placeholder=""
+                        readOnly={multiline}
+                        title={multiline ? MULTILINE_PIN_TITLE : undefined}
                         onMouseDown={(e) => e.stopPropagation()}
                         onClick={(e) => e.stopPropagation()}
-                        onChange={(e) => setPinDefault(pin.id, e.target.value)}
+                        onChange={multiline ? undefined : (e) => setPinDefault(pin.id, e.target.value)}
                       />
                     );
                   } else if (pin.type === 'number') {
+                    const wholeNumber = isWholeNumberPin(data.nodeType, pin.id);
                     controls.push(
                       <input
                         key="pin-default"
@@ -5723,18 +5689,30 @@ export const BaseNode = memo(function BaseNode({
                         type="number"
                         value={typeof raw === 'number' && Number.isFinite(raw) ? String(raw) : ''}
                         placeholder=""
+                        step={wholeNumber ? 1 : undefined}
+                        title={wholeNumber ? 'A whole number' : undefined}
                         onMouseDown={(e) => e.stopPropagation()}
                         onClick={(e) => e.stopPropagation()}
                         onChange={(e) => {
-                          const v = e.target.value;
-                          if (!v) {
-                            setPinDefault(pin.id, undefined);
-                            return;
-                          }
-                          const n = Number(v);
-                          if (!Number.isFinite(n)) return;
-                          setPinDefault(pin.id, n);
+                          // A decimal on a whole-number pin is refused, as the runtime refuses it.
+                          const n = numberFieldValue(e.target.value, wholeNumber);
+                          if (n !== null) setPinDefault(pin.id, n);
                         }}
+                      />
+                    );
+                  } else if (pin.type === 'boolean' && isGenerateMusicNode) {
+                    // Unset is not false: nothing is sent and the model's own default applies.
+                    controls.push(
+                      <AfSelect
+                        key="pin-default"
+                        variant="pin"
+                        value={optionalFlagValue(raw)}
+                        options={OPTIONAL_FLAG_OPTIONS}
+                        placeholder={OPTIONAL_FLAG_UNSET_LABEL}
+                        searchable={false}
+                        clearable
+                        minPopoverWidth={200}
+                        onChange={(v) => setPinDefault(pin.id, optionalFlagFromValue(v))}
                       />
                     );
                   } else if (pin.type === 'boolean') {
@@ -5905,6 +5883,13 @@ export const BaseNode = memo(function BaseNode({
                   </div>
                 ) : null;
               })()}
+
+              {isGenerateMusicNode && pin.id === 'music_model' && musicModelNotice && !isPinConnected(pin.id, true) ? (
+                <div className="pin-row-notice" role="note" data-pin-id={pin.id}>
+                  <span aria-hidden="true">⚠ </span>
+                  {musicModelNotice}
+                </div>
+              ) : null}
 
               {/* Inline expression editor: expands below the row it edits. */}
               {fxEditingPin === pin.id ? (

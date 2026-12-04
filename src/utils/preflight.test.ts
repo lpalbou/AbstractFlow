@@ -604,3 +604,52 @@ describe('preflight — Ask User clarification policy (AbstractRuntime make_ques
     expect(messages(ask({ importance: 'clarification', timeout_s: 180, fallback: '' }), [wire, wired])).toEqual([]);
   });
 });
+
+describe('preflight — generate_music takes any backend the gateway registers', () => {
+  function musicNode(pinDefaults: Record<string, string | number>): Node<FlowNodeData> {
+    return {
+      id: 'song',
+      type: 'default',
+      position: { x: 150, y: 0 },
+      data: {
+        nodeType: 'generate_music',
+        label: 'Generate Music',
+        icon: '',
+        headerColor: '',
+        inputs: [
+          { id: 'exec-in', label: '', type: 'execution' },
+          { id: 'prompt', label: 'prompt', type: 'string' },
+          { id: 'music_provider', label: 'provider', type: 'provider_music' },
+          { id: 'music_model', label: 'model', type: 'model' },
+          { id: 'lyrics', label: 'lyrics', type: 'string' },
+          { id: 'duration_s', label: 'duration_s', type: 'number' },
+          { id: 'seed', label: 'seed', type: 'number' },
+        ],
+        outputs: [{ id: 'exec-out', label: '', type: 'execution' }],
+        pinDefaults,
+      } as FlowNodeData,
+    };
+  }
+  const edges: Edge[] = [
+    { id: 'a', source: 'start', target: 'song', sourceHandle: 'exec-out', targetHandle: 'exec-in' },
+    { id: 'b', source: 'song', target: 'end', sourceHandle: 'exec-out', targetHandle: 'exec-in' },
+  ];
+
+  // The editor keeps no list of music backends: whether one is registered is the gateway's
+  // answer at run time, never a preflight refusal (and never a silent replacement).
+  it.each([
+    ['abstractmusic:minimax-music3', 'AbstractFramework/minimax-music3-8bit'],
+    ['minimax-music3', 'AbstractFramework/minimax-music3-4bit'],
+    ['acme:tune-forge', 'acme/tune-forge-1'],
+  ])('lets %s / %s through', (provider, model) => {
+    const node = musicNode({ prompt: 'a slow ballad', music_provider: provider, music_model: model, lyrics: 'la', duration_s: 10, seed: 7 });
+    const issues = computeRunPreflightIssues([startNode(), node, endNode({})], edges).filter((i) => i.nodeId === 'song');
+    expect(issues).toEqual([]);
+    expect(node.data.pinDefaults).toMatchObject({ music_provider: provider, music_model: model });
+  });
+
+  it('still asks for the prompt', () => {
+    const issues = computeRunPreflightIssues([startNode(), musicNode({ music_provider: 'minimax-music3' }), endNode({})], edges);
+    expect(issues.some((i) => i.nodeId === 'song' && i.message === 'Missing required input: prompt')).toBe(true);
+  });
+});

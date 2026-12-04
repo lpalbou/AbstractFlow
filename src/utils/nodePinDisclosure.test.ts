@@ -87,6 +87,26 @@ describe('node pin disclosure policy', () => {
     expect(ids(disclosure(data).inputPins)).toContain('steps');
   });
 
+  it('compacts music generation to the prompt and the song (every request field is advanced)', () => {
+    const data = nodeData('generate_music');
+    const result = disclosure(data);
+    expect(ids(result.inputPins)).toEqual(['exec-in', 'prompt']);
+    expect(ids(result.outputPins)).toEqual(['exec-out', 'music_artifact']);
+    for (const pinId of ['allow_early_end', 'fade_out_s', 'structure_fill', 'silence_after_song_end', 'lyrics']) {
+      expect(ids(disclosure(data, { expanded: true }).inputPins)).toContain(pinId);
+    }
+  });
+
+  it('shows a music format a saved flow carries on the compact node (no music format is a default)', () => {
+    // A node saved with 0.14.2 carries `format: wav` and sends it: a backend that writes MP3 only
+    // refuses it, so the compact node must show the pin the author has to clear.
+    const data = nodeData('generate_music');
+    expect(ids(disclosure(data).inputPins)).not.toContain('format');
+    data.pinDefaults = { ...(data.pinDefaults || {}), format: 'wav' };
+    expect(hasNonDefaultConfiguredPinValue(data, 'format')).toBe(true);
+    expect(ids(disclosure(data).inputPins)).toContain('format');
+  });
+
   it('hides unset LLM routing and diagnostics but keeps primary prompt/system', () => {
     const data = nodeData('llm_call');
     const result = disclosure(data);

@@ -10,6 +10,22 @@ AbstractFlow is the visual workflow editor for AbstractFramework.
 
 It is a web package (`@abstractframework/flow`). It runs a browser editor and a small Node server that serves the built UI and forwards `/api/*` to AbstractGateway. The server runs on its own (`http://127.0.0.1:3003/`) or behind the Gateway at `/apps/flow/`, where the Gateway console opens it signed in. AbstractGateway owns users, sessions, runtime routing, provider configuration, workflow storage, run execution, ledgers, artifacts, and media catalogs.
 
+## What's New In 0.14.3
+
+Works with AbstractGateway 0.27.0.
+
+- Generate Music offers every music backend and model the gateway lists, with no list kept in the editor:
+  a node can pin a backend by its short name or registered id (for example `minimax-music3`) and one of its
+  models. Each model says its state ("Not downloaded · 9.6 GB"), and the editor says before the run where
+  to download a model that is not on the gateway's machine.
+- Every request field a music backend reads is a node input (lyrics, duration, seed, instrumental, bpm,
+  key, time signature, vocal language, allow early end, fade-out ...); unset sends nothing.
+- A backend or model the gateway refuses is shown with the gateway's reason, and the flow keeps the value you chose.
+- A new Generate Music node names no output format: the model writes its own. A finished step shows the
+  backend and model that produced the song.
+
+See the [changelog](CHANGELOG.md#0143---2026-12-04) for details.
+
 ## What's New In 0.14.2
 
 - A new Agent node starts with an iteration limit of 50, the framework default. A limit you set yourself is kept as
@@ -1376,6 +1392,59 @@ Flow exposes media nodes only when Gateway advertises the corresponding capabili
 - Generate Music
 - Transcribe Audio
 - Listen Voice
+
+Generate Music offers the music backends and models the Gateway lists
+(`GET /api/gateway/audio/music/providers` and `/audio/music/models?provider=`),
+with no list kept in the editor: a backend a plugin registers appears without
+an editor release. The Properties drawer, the node, the Run dialog and the
+Models panel read these catalogs one way (`src/hooks/useMusicCatalog.ts`).
+
+- Provider: every registered backend, by the name the Gateway gives it. One
+  that cannot run on the gateway's machine is labelled "not usable here", with
+  the plugin's reason under it (no API key configured, runtime dependencies
+  are not installed ...). Empty is "Auto (Gateway default)": nothing is sent
+  and the Gateway's default applies. A name can be typed: the short name
+  (`minimax-music3`) or the registered backend id
+  (`abstractmusic:minimax-music3`); it is stored as typed and the Gateway
+  resolves it.
+- Model: every model the Gateway declares for that name, as it lists them,
+  each with its state in words on a line of its own: "Not downloaded · 9.6 GB"
+  (`downloaded: false`, with the size when the Gateway gives it),
+  "Downloaded · cannot run here" (`downloaded: true`, `usable: false`), "Cannot
+  run here" (`downloaded: null`, `usable: false`: a remote service or an
+  unknown download state, so no download is claimed). Every model stays
+  selectable and is kept as chosen; the node, the Properties drawer and the Run
+  dialog then say before the run that a run with it is refused, and for a model
+  not downloaded how to download it (a run never downloads weights; the editor
+  has no download button): in the gateway console's Multimodal tab, Outputs ›
+  Music, Configure (or Edit), choose the backend and the model, Save (this sets
+  it as the gateway's default music model), then Download on that row; or,
+  without changing the default, on the gateway's machine:
+  `abstractcore models download <backend> <model>`. The console's Models tab
+  does not list a music plugin's models. A Gateway that sends none of
+  these fields shows no state. A model id can be typed.
+- A name the Gateway refuses (one no plugin registers) keeps its value; the
+  Gateway's sentence, which lists the registered backends, is shown under the
+  picker, and a run with it fails with the Gateway's error.
+- Every request field a music backend reads is an input of the node:
+  `lyrics` (several lines with section tags: edit them in Properties; the node
+  shows them read-only with their line breaks marked), `duration_s`, `seed`,
+  `instrumental`, `bpm`, `keyscale`, `timesignature`, `vocal_language`,
+  `allow_early_end`, `fade_out_s`, `structure_fill`, `silence_after_song_end`
+  and the others in the [node catalog](workflow-node-catalog.md). A true/false
+  input left unset reads "The model's default" (nothing is sent; some models
+  default to on), never "False". `seed`, `num_inference_steps` and
+  `sample_rate` take whole numbers only. A backend that has no such option
+  refuses it. `extra` carries only a backend's own options the node has no
+  input for (sampling settings).
+- A new node names no `format`: the model writes its own (MiniMax-Music3 WAV,
+  ElevenLabs Music MP3); the field offers the formats the Gateway reports,
+  otherwise takes free text, and empty sends none. A flow saved with
+  `format: wav` keeps it and shows it on the compact node.
+- A finished step shows the song in the waveform player with the backend and
+  model that produced it, as the run reports them (`backend_id`, `model`,
+  `model_id_source`); the download keeps the artifact's own type (`.mp3` for
+  `audio/mpeg`, `.wav` for `audio/wav`).
 
 Generated outputs are Gateway artifacts. The run modal renders image/video/audio previews (audio in the shared ui-kit waveform player) and keeps the artifact content link available for open/download. When Gateway returns a media child run, Flow streams the child-run ledger and renders `abstract.progress` records for image, image-edit, image-upscale, video, and image-to-video runs when available.
 
@@ -4395,13 +4464,9 @@ A pin marked `[type T]` shares one type with the other `[type T]` pins of its no
 - Gateway capability: generated_music
 - Dynamic pin policy: template pins only
 - Authorable config: input defaults with `pin_defaults`
-- Inputs: `exec-in` execution; `prompt` string: Music prompt.; `music_provider` provider_music (provider): Optional Gateway music backend/provider.; `music_model` model (model): Optional music model id for the selected music provider.; `lyrics` string: Optional lyrics for vocal music backends.; `duration_s` number: Optional requested duration in seconds.; `format` string: wav, mp3, or flac.; `seed` number; `num_inference_steps` number (steps); `guidance_scale` number (guidance); `instrumental` boolean; `enhance_prompt` boolean (enhance); `structure_prompt` boolean (structure); `auto_lyrics` boolean; `text_planner_mode` string (planner); `vocal_language` string (language); `negative_prompt` string (negative); `sample_rate` number; `bpm` number; `keyscale` string (key); `timesignature` string (time); `composition_plan` object (plan); `positive_styles` array (styles); `negative_styles` array (avoid_styles); `planning` boolean; `extra` object: Optional provider-specific music-generation options.
+- Inputs: `exec-in` execution; `prompt` string: Music prompt.; `music_provider` provider_music (provider): Optional music backend, as the gateway lists it: the registered backend id (abstractmusic:minimax-music3) or its short name (minimax-music3). One no plugin registers fails the run with the registered backends; another backend is never used instead. Empty: the backend that declares the named model, else the gateway default (output.music).; `music_model` model (model): Optional music model id (AbstractFramework/minimax-music3-8bit). A model the backend does not run fails the run; weights are never downloaded by a run.; `lyrics` string: Optional lyrics for vocal music backends.; `duration_s` number: Optional requested duration in seconds.; `format` string: Optional output format (wav, mp3, flac ...). Empty: the model writes its own; a format the model does not write fails the run.; `seed` number; `num_inference_steps` number (steps); `guidance_scale` number (guidance); `instrumental` boolean; `enhance_prompt` boolean (enhance); `structure_prompt` boolean (structure); `auto_lyrics` boolean; `text_planner_mode` string (planner); `vocal_language` string (language); `negative_prompt` string (negative); `sample_rate` number; `bpm` number; `keyscale` string (key); `timesignature` string (time); `composition_plan` object (plan); `positive_styles` array (styles); `negative_styles` array (avoid_styles); `planning` boolean; `allow_early_end` boolean: Optional: the model may end the song before duration_s. A backend that has no such option refuses it.; `fade_out_s` number: Optional fade-out at the end, in seconds. A backend that has no such option refuses it.; `structure_fill` boolean: Optional: add instrumental sections when the lyrics are too short for duration_s. A backend that has no such option refuses it.; `silence_after_song_end` boolean (silence_after_end): Optional: keep the silence after the song ends up to duration_s. A backend that has no such option refuses it.; `extra` object: Optional options of the backend's own that the node has no input for (sampling settings ...); a key the node has as an input is set there, not here.
 - Outputs: `exec-out` execution; `music_artifact` artifact_audio: Artifact ref for generated music.; `audio_artifact` artifact_audio: Alias artifact ref for audio-compatible downstream nodes.; `artifact_ref` artifact; `artifact_id` string; `content_type` string; `outputs` object; `meta` object; `success` boolean
-- Default config: {
-  "pinDefaults": {
-    "format": "wav"
-  }
-}
+- Default config: none
 
 ### media / Generate Video
 
@@ -6647,6 +6712,67 @@ All notable changes to AbstractFlow will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+
+## [Unreleased]
+
+## [0.14.3] - 2026-12-04
+
+Works with AbstractGateway 0.27.0 (which runs AbstractRuntime 0.24.0). The model states below come
+from that gateway; a 0.26.x gateway shows the same model list with no state. With an older runtime,
+the new inputs `allow_early_end`, `fade_out_s`, `structure_fill` and `silence_after_song_end` are not
+sent.
+
+### Added
+- Generate Music has an input for every request field a music backend reads: `allow_early_end`,
+  `fade_out_s`, `structure_fill` and `silence_after_song_end` join `lyrics`, `duration_s`, `seed`,
+  `instrumental`, `bpm`, `keyscale`, `timesignature`, `vocal_language` and the others. A backend
+  that has no such option refuses it. `extra` carries only a backend's own options that have no input
+  of their own (sampling settings).
+- The music model picker lists every model the gateway declares for the backend, with its state in
+  words on a line of its own under its name: "Not downloaded · 9.6 GB" (the size when the gateway
+  gives it), "Downloaded · cannot run here", or "Cannot run here" (a remote service, or a model whose
+  download state the gateway does not know: no download is claimed). No cause is added that the
+  gateway does not give. Every model stays selectable and is kept as chosen.
+- Before the run, the node, the Properties drawer and the Run dialog say when the chosen model cannot
+  run. For a model that is not downloaded they say how to download it: in the gateway console's
+  Multimodal tab, Outputs › Music (Configure, choose the model, Save, which makes it the gateway's
+  default music model, then Download), or, without changing the default, on the gateway's machine:
+  `abstractcore models download <backend> <model>`. A run never downloads weights.
+- A finished Generate Music step shows the backend and the model that produced the song, as the run
+  reports them (`backend_id`, `model`, `model_id_source`), next to the player.
+
+### Changed
+- The music pickers (Properties drawer, node, Run dialog, Models panel) show every backend the gateway
+  lists, as it names them, with no list kept in the editor; a backend that cannot run on the gateway's
+  machine reads "not usable here" with the plugin's reason under it.
+- A provider or model name can be typed (the short name `minimax-music3` or the registered id
+  `abstractmusic:minimax-music3`) and is stored exactly as typed; the gateway resolves it.
+- A Generate Music true/false input left unset reads "The model's default" (nothing is sent; some
+  models default to on). `seed`, `num_inference_steps` and `sample_rate` take whole numbers only.
+- An empty music provider reads "Auto (Gateway default)" everywhere, the Run dialog included.
+- A new Generate Music node names no output format: the model writes its own (MiniMax-Music3 WAV,
+  ElevenLabs Music MP3). The format field offers the formats the gateway reports, otherwise takes free
+  text; empty sends none.
+- **Migration**: a flow saved with `format: wav` on Generate Music keeps it (clear the field to use the
+  model's own format). A legacy Generate Music facade node loses its `provider` / `model` (the LLM of
+  the old wrapper, which a music run never read) instead of carrying them as `runtime_provider` /
+  `runtime_model`.
+
+### Fixed
+- Generate Music listed no models when the node carried the registered backend id
+  (`abstractmusic:minimax-music3`): the pickers now ask the gateway for the name as given and show its
+  answer as it is, without filtering it again by spelling.
+- A provider the gateway refuses was shown as an empty list. The Properties drawer and the Run dialog
+  now show the gateway's sentence (it lists the registered backends) and keep the value the flow
+  carries.
+- The node lower-cased a typed provider and stored it apart from the Properties drawer, so the two
+  could disagree; both now write the same value in the same places.
+- A saved `format` was hidden on the compact Generate Music node; it is shown.
+- Editing lyrics of several lines on the node joined them into one line. Text of several lines is shown
+  read-only on the node, its line breaks marked, and edited in Properties.
+- A generated audio artifact with no stated type was relabelled `audio/wav` and downloaded as `.wav`;
+  it keeps the type the gateway serves (`.mp3` for `audio/mpeg`). An audio file served as
+  `application/octet-stream` previews by its extension.
 
 ## [0.14.2] - 2026-11-10
 

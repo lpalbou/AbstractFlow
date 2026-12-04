@@ -84,6 +84,8 @@ import { savedFlowSummariesFromResponse, subflowExecutionLabel } from '../utils/
 import { findGatedStep, gatedStepKey } from '../utils/gatedStep';
 import { showsAfterTheRun } from '../utils/afterTheRun';
 import { AfterTheRunSection } from './automation/AfterTheRun';
+import { useMusicModels, useMusicProviders } from '../hooks/useMusicCatalog';
+import { musicCatalogEndpoints, musicModelRunNotice } from '../utils/musicCatalog';
 import {
   formatProgressSummary,
   progressDisplayPercent,
@@ -677,6 +679,9 @@ type GeneratedAudioPreview = {
   text?: string;
   provider?: string;
   model?: string;
+  /** What ran (generated music): the backend AbstractCore selected and how its model was chosen. */
+  backendId?: string;
+  modelIdSource?: string;
   voice?: string;
   format?: string;
 };
@@ -903,6 +908,43 @@ function extractGeneratedImagePreview(
   };
 }
 
+/**
+ * What produced a generated audio artifact, as the run reports it (AbstractRuntime puts it on the
+ * generate_music node's output and meta: `backend_id`, `model_id_source`; the generated item carries
+ * `backend_id` and `metadata.model_id_source`). Never the names the request asked for.
+ */
+export function generatedAudioIdentity(
+  payload: Record<string, unknown>,
+  item?: Record<string, unknown>
+): { backendId?: string; modelIdSource?: string } {
+  const meta = isRecord(payload.meta) ? payload.meta : {};
+  const itemMeta = item && isRecord(item.metadata) ? item.metadata : {};
+  const backendId = textValue(payload.backend_id) || textValue(meta.backend_id) || textValue(item?.backend_id);
+  const modelIdSource =
+    textValue(payload.model_id_source) || textValue(meta.model_id_source) || textValue(itemMeta.model_id_source);
+  return { ...(backendId ? { backendId } : {}), ...(modelIdSource ? { modelIdSource } : {}) };
+}
+
+/** The file extension of an audio artifact: from its type (an MP3 is never saved as .wav), else its format. */
+export function audioFileExtension(contentType?: string, format?: string): string {
+  const type = String(contentType || '').toLowerCase().split(';')[0].trim();
+  const byType: Record<string, string> = {
+    'audio/mpeg': 'mp3',
+    'audio/mp3': 'mp3',
+    'audio/wav': 'wav',
+    'audio/x-wav': 'wav',
+    'audio/wave': 'wav',
+    'audio/vnd.wave': 'wav',
+    'audio/flac': 'flac',
+    'audio/x-flac': 'flac',
+    'audio/ogg': 'ogg',
+    'audio/opus': 'opus',
+    'audio/aac': 'aac',
+    'audio/mp4': 'm4a',
+  };
+  return byType[type] || textValue(format).toLowerCase();
+}
+
 function extractGeneratedAudioPreview(
   value: unknown,
   runScope: ArtifactRunScope,
@@ -1009,6 +1051,7 @@ function extractGeneratedAudioPreview(
     text: typeof payloadRaw.text === 'string' ? payloadRaw.text : typeof payloadRaw.prompt === 'string' ? payloadRaw.prompt : undefined,
     provider: audioProvider,
     model: audioModel,
+    ...generatedAudioIdentity(payloadRaw, generatedItem),
     voice: typeof payloadRaw.voice === 'string' ? payloadRaw.voice : typeof generatedItem?.voice === 'string' ? generatedItem.voice : undefined,
     format: typeof payloadRaw.format === 'string' ? payloadRaw.format : typeof generatedItem?.format === 'string' ? generatedItem.format : undefined,
   };
@@ -1309,9 +1352,11 @@ export function GeneratedAudioCard({
   compact?: boolean;
   instanceKey?: string;
 }) {
+  // The artifact's own type (audio/wav, audio/mpeg ...); none stated: the type the gateway serves
+  // it with. Never a guessed `audio/wav`, which relabelled an MP3 artifact as WAV.
   const { objectUrl, loading, error, retry } = useArtifactObjectUrl(
     preview.src,
-    preview.contentType || 'audio/wav',
+    textValue(preview.contentType) || undefined,
     preview.fallbackSrcs,
     instanceKey
   );
@@ -1351,7 +1396,22 @@ export function GeneratedAudioCard({
             <span className="run-output-meta-val">{preview.text}</span>
           </div>
         ) : null}
-        {(preview.provider || preview.model || preview.voice) ? (
+        {preview.backendId ? (
+          <div>
+            <span className="run-output-meta-key">Backend</span>
+            <span className="run-output-meta-val">{preview.backendId}</span>
+          </div>
+        ) : null}
+        {preview.backendId && preview.model ? (
+          <div>
+            <span className="run-output-meta-key">Model</span>
+            <span className="run-output-meta-val">
+              {preview.model}
+              {preview.modelIdSource ? ` (${preview.modelIdSource})` : ''}
+            </span>
+          </div>
+        ) : null}
+        {!preview.backendId && (preview.provider || preview.model || preview.voice) ? (
           <div>
             <span className="run-output-meta-key">Audio</span>
             <span className="run-output-meta-val">
@@ -1370,7 +1430,7 @@ export function GeneratedAudioCard({
         <div>
           <span className="run-output-meta-key">Open</span>
           <span className="run-output-meta-val">
-            <a className="run-output-link" href={displayUrl} target="_blank" rel="noreferrer" download={`${preview.artifactId}.${preview.format || 'wav'}`}>
+            <a className="run-output-link" href={displayUrl} target="_blank" rel="noreferrer" download={audioFileExtension(preview.contentType, preview.format) ? `${preview.artifactId}.${audioFileExtension(preview.contentType, preview.format)}` : preview.artifactId}>
               artifact content
             </a>
           </span>
@@ -1895,6 +1955,7 @@ function textValue(value: unknown): string {
   return typeof value === 'string' && value.trim() ? value.trim() : '';
 }
 
+
 function dedupeOptions(options: RunSelectOption[]): RunSelectOption[] {
   const seen = new Set<string>();
   const out: RunSelectOption[] = [];
@@ -1915,7 +1976,6 @@ function providerOptionsFromCatalog(payload: unknown, keys: string[]): RunSelect
     'provider_models',
     'tts_models_by_provider',
     'stt_models_by_provider',
-    'music_models_by_provider',
   ]).map((option) => ({ value: option.value, label: option.label }));
 }
 
@@ -1925,7 +1985,6 @@ function modelOptionsFromCatalog(payload: unknown, provider: string, keys: strin
     'provider_models',
     'tts_models_by_provider',
     'stt_models_by_provider',
-    'music_models_by_provider',
   ]).map((option) => ({ value: option.value, label: option.label }));
 }
 
@@ -2450,22 +2509,11 @@ export function RunFlowModal({
   useEffect(() => {
     if (isOpen) setTriggerInputsEdited(false);
   }, [isOpen]);
-  const generatedMusicContract =
-    gatewayContracts?.flow_editor?.media?.generated_music || gatewayContracts?.assistant?.media?.generated_music;
+  const musicEndpoints = useMemo(() => musicCatalogEndpoints(gatewayContracts), [gatewayContracts]);
   const visionProviderModelsEndpoint = discovery.vision_provider_models || '';
   const voiceCatalogEndpoint = discovery.voice_voices || '';
   const ttsModelsEndpoint = discovery.audio_speech_models || '';
   const sttModelsEndpoint = discovery.audio_transcription_models || '';
-  const musicProvidersEndpoint =
-    discovery.audio_music_providers ||
-    (typeof generatedMusicContract?.direct_endpoint?.providers_endpoint === 'string' ? generatedMusicContract.direct_endpoint.providers_endpoint : '');
-  const musicModelsEndpoint =
-    discovery.audio_music_models ||
-    (typeof generatedMusicContract?.direct_endpoint?.provider_models_endpoint === 'string' ? generatedMusicContract.direct_endpoint.provider_models_endpoint : '');
-  const musicProviderModelsTask =
-    typeof generatedMusicContract?.direct_endpoint?.provider_models_task === 'string' && generatedMusicContract.direct_endpoint.provider_models_task.trim()
-      ? generatedMusicContract.direct_endpoint.provider_models_task.trim()
-      : 'text_to_music';
 
   const wantsImageProviderDropdown = Boolean(isOpen && formInputPins.some(isImageProviderInputPin));
   const wantsImageModelDropdown = Boolean(
@@ -2563,32 +2611,14 @@ export function RunFlowModal({
   const wantsMusicModelDropdown = Boolean(
     isOpen && formInputPins.some((p) => isModelInputPin(p) && modelScopeForPin(p, formInputPins, decisionPinIds) === 'music')
   );
-  const musicProvidersQuery = useQuery({
-    queryKey: ['run-input', 'music-providers', musicProvidersEndpoint, musicProviderModelsTask],
-    enabled: wantsMusicProviderDropdown && Boolean(musicProvidersEndpoint),
-    staleTime: 30_000,
-    queryFn: async () => {
-      const data = await gatewayJson<Record<string, unknown>>(
-        gatewayPath(musicProvidersEndpoint, {}, { task: musicProviderModelsTask }),
-        { timeoutMs: 5_000 }
-      );
-      return providerOptionsFromCatalog(data, ['music_providers', 'providers', 'available_providers', 'provider_details']);
-    },
-  });
-  const musicModelsQuery = useQuery({
-    queryKey: ['run-input', 'music-models', musicModelsEndpoint, selectedMusicProvider, musicProviderModelsTask],
-    enabled: wantsMusicModelDropdown && Boolean(musicModelsEndpoint) && Boolean(selectedMusicProvider.trim()),
-    staleTime: 30_000,
-    queryFn: async () => {
-      const data = await gatewayJson<Record<string, unknown>>(
-        gatewayPath(musicModelsEndpoint, {}, { task: musicProviderModelsTask, provider: selectedMusicProvider }),
-        { timeoutMs: 30_000 }
-      );
-      return modelOptionsFromCatalog(data, selectedMusicProvider, ['models', 'items', 'data', 'provider_models', 'music_models']);
-    },
-  });
-  const musicProviderOptions = Array.isArray(musicProvidersQuery.data) ? musicProvidersQuery.data : [];
-  const musicModelOptions = Array.isArray(musicModelsQuery.data) ? musicModelsQuery.data : [];
+  // The music pickers read the gateway's catalogs one way (useMusicCatalog, shared with the drawer
+  // and the node): every registered backend, the models of the name the form carries (short name
+  // or registered id, resolved by the gateway), and the gateway's sentence when it refuses a name.
+  const musicProviders = useMusicProviders(musicEndpoints, wantsMusicProviderDropdown);
+  const musicModels = useMusicModels(musicEndpoints, selectedMusicProvider, wantsMusicModelDropdown);
+  const musicProviderOptions = musicProviders.options;
+  const musicModelOptions = musicModels.options;
+  const musicCatalogRefusal = musicModels.refusal || musicProviders.refusal;
 
   const wantToolsDropdown = Boolean(isOpen && formInputPins.some((p) => p.type === 'tools'));
   const toolsQuery = useTools(wantToolsDropdown);
@@ -8325,10 +8355,12 @@ export function RunFlowModal({
                                 </label>
                                 <AfSelect
                                   value={value}
-                                  placeholder={musicProvidersQuery.isLoading ? 'Loading…' : 'Select…'}
+                                  placeholder={musicProviders.loading ? 'Loading…' : 'Auto (Gateway default)'}
                                   options={musicProviderOptions}
-                                  disabled={musicProvidersQuery.isLoading}
-                                  loading={musicProvidersQuery.isLoading}
+                                  disabled={musicProviders.loading}
+                                  loading={musicProviders.loading}
+                                  clearable
+                                  allowCustom
                                   searchable
                                   searchPlaceholder="Search music providers…"
                                   onChange={(v) =>
@@ -8341,6 +8373,7 @@ export function RunFlowModal({
                                     })
                                   }
                                 />
+                                {musicCatalogRefusal ? <p className="run-form-note">{musicCatalogRefusal}</p> : null}
                               </div>
                             );
                           }
@@ -8401,7 +8434,7 @@ export function RunFlowModal({
                                 : scope === 'voice'
                                   ? voiceModelsQuery.isLoading
                                   : scope === 'music'
-                                    ? musicModelsQuery.isLoading
+                                    ? musicModels.loading
                                   : modelsQuery.isLoading;
                             const scopeOptions =
                               scope === 'decision'
@@ -8454,6 +8487,12 @@ export function RunFlowModal({
                                     if (scope === 'text' && v !== value) setFormValues((prev) => withRouteOptionsReset(prev, routeOptionPinIds));
                                   }}
                                 />
+                                {scope === 'music' && musicModelRunNotice(musicModelOptions, value) ? (
+                                  <p className="run-form-note" role="note">
+                                    <span aria-hidden="true">⚠ </span>
+                                    {musicModelRunNotice(musicModelOptions, value)}
+                                  </p>
+                                ) : null}
                               </div>
                             );
                           }

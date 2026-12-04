@@ -38,6 +38,7 @@ const TEXT_EXTENSIONS = [
   '.ini',
   '.cfg',
 ];
+const AUDIO_EXTENSIONS = ['.wav', '.mp3', '.flac', '.ogg', '.oga', '.opus', '.m4a', '.aac'];
 const TEXT_CONTENT_TYPES = [
   'application/json',
   'application/x-yaml',
@@ -67,6 +68,7 @@ export function previewKindFor(
 
   if (type.startsWith('image/') || mode === 'image') return 'image';
   if (type.startsWith('audio/') || mode === 'audio' || mode === 'voice' || mode === 'music') return 'audio';
+  if (typeIsGeneric && hasExtension(file, AUDIO_EXTENSIONS)) return 'audio';
   if (type.startsWith('video/') || mode === 'video') return 'video';
   if (type === 'application/pdf' || (typeIsGeneric && hasExtension(file, ['.pdf']))) return 'pdf';
   if (

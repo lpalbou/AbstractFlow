@@ -4,6 +4,22 @@ AbstractFlow is the visual workflow editor for AbstractFramework.
 
 It is a web package (`@abstractframework/flow`). It runs a browser editor and a small Node server that serves the built UI and forwards `/api/*` to AbstractGateway. The server runs on its own (`http://127.0.0.1:3003/`) or behind the Gateway at `/apps/flow/`, where the Gateway console opens it signed in. AbstractGateway owns users, sessions, runtime routing, provider configuration, workflow storage, run execution, ledgers, artifacts, and media catalogs.
 
+## What's New In 0.14.3
+
+Works with AbstractGateway 0.27.0.
+
+- Generate Music offers every music backend and model the gateway lists, with no list kept in the editor:
+  a node can pin a backend by its short name or registered id (for example `minimax-music3`) and one of its
+  models. Each model says its state ("Not downloaded · 9.6 GB"), and the editor says before the run where
+  to download a model that is not on the gateway's machine.
+- Every request field a music backend reads is a node input (lyrics, duration, seed, instrumental, bpm,
+  key, time signature, vocal language, allow early end, fade-out ...); unset sends nothing.
+- A backend or model the gateway refuses is shown with the gateway's reason, and the flow keeps the value you chose.
+- A new Generate Music node names no output format: the model writes its own. A finished step shows the
+  backend and model that produced the song.
+
+See the [changelog](CHANGELOG.md#0143---2026-12-04) for details.
+
 ## What's New In 0.14.2
 
 - A new Agent node starts with an iteration limit of 50, the framework default. A limit you set yourself is kept as

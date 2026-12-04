@@ -51,3 +51,17 @@ describe('previewKindFor (backlog 0116)', () => {
     expect(previewKindFor(null, null)).toBe('binary');
   });
 });
+
+describe('previewKindFor: music artifacts', () => {
+  it('plays WAV and MP3 by their content type', () => {
+    expect(previewKindFor('audio/wav', 'song.wav')).toBe('audio');
+    expect(previewKindFor('audio/x-wav', null)).toBe('audio');
+    expect(previewKindFor('audio/mpeg', 'song.mp3')).toBe('audio');
+  });
+
+  it('plays an audio file served with no type by its extension, never a concrete other type', () => {
+    expect(previewKindFor('application/octet-stream', 'song.mp3')).toBe('audio');
+    expect(previewKindFor('', 'song.WAV')).toBe('audio');
+    expect(previewKindFor('application/json', 'song.wav')).toBe('text');
+  });
+});

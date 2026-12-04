@@ -8,6 +8,11 @@ export interface AfSelectOption {
   label: string;
   disabled?: boolean;
   reason?: string;
+  /**
+   * The option's state in words ("Not downloaded · 9.6 GB"), on a line of its own under the label:
+   * it wraps and is never cut, while a long label may shorten.
+   */
+  state?: string;
 }
 
 export interface AfSelectProps {
@@ -322,6 +327,7 @@ export function AfSelect({
                       >
                         <span className="af-select-option-label">
                           <span>{o.label}</span>
+                          {o.state ? <span className="af-select-option-state">{o.state}</span> : null}
                           {o.reason ? <small className="af-select-option-reason">{o.reason}</small> : null}
                         </span>
                         {isSelected ? <span className="af-select-check">✓</span> : null}

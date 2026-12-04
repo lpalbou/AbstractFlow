@@ -110,6 +110,16 @@ function providerFromItem(item: unknown, fallback = ''): string {
   return fallback.trim();
 }
 
+/**
+ * What the gateway says about an item's availability, as words after its label: a provider
+ * that cannot run on this machine now (`usable: false`). Nothing when the gateway does not say.
+ */
+function availabilityNote(item: unknown): string {
+  if (!isRecord(item)) return '';
+  if (item.usable === false) return 'not usable here';
+  return '';
+}
+
 function labelFromItem(item: unknown, fallback: string): string {
   if (!isRecord(item)) return fallback;
   return (
@@ -119,6 +129,11 @@ function labelFromItem(item: unknown, fallback: string): string {
     textValue(item.name) ||
     fallback
   );
+}
+
+function labelWithAvailability(item: unknown, label: string): string {
+  const note = availabilityNote(item);
+  return note && !label.endsWith(`(${note})`) ? `${label} (${note})` : label;
 }
 
 function itemToCatalogItem(item: unknown, providerFallback = ''): GatewayCatalogItem | null {
@@ -181,7 +196,7 @@ export function providerOptionsFromGatewayCatalog(
       textValue(valueRec?.name);
     if (!provider) return;
     const item = itemToCatalogItem(value, provider) || undefined;
-    out.push({ value: provider, label: labelFromItem(value, provider), item });
+    out.push({ value: provider, label: labelWithAvailability(value, labelFromItem(value, provider)), item });
   };
 
   const catalogItems = gatewayCatalogItems(payload);
@@ -218,7 +233,7 @@ export function modelOptionsFromGatewayCatalog(
     if (wanted && itemProvider && itemProvider !== wanted) return;
     out.push({
       value: normalized.model || normalized.id,
-      label: normalized.label,
+      label: labelWithAvailability(normalized, normalized.label),
       provider: normalized.provider || providerFallback,
       item: normalized,
     });

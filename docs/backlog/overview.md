@@ -1,11 +1,18 @@
 # AbstractFlow Backlog Overview
 
 ## Snapshot
-- Updated: 2026-11-03
+- Updated: 2026-12-04
 - Planned: 0
-- Proposed: 52 (on disk, recursive; 0162 added 2026-11-03)
+- Proposed: 53 (on disk, recursive; 0163 added 2026-12-04)
 - Completed: 55
 - Deprecated: 0
+
+## 2026-12-04 Music model download action (0163), PROPOSED
+Item 0163 (`proposed/0163_music_model_download_action.md`): since 0.14.3 the Generate Music picker
+shows a model that is not downloaded ("Not downloaded · 9.6 GB") and says where to download it (the
+gateway console's Multimodal › Outputs › Music row, or `abstractcore models download`); the editor has
+no download action. Needs `POST /api/gateway/models/download` (admin), job progress and a listing
+refresh.
 
 ## 2026-11-03 Pin kind from the declared type (0162), PROPOSED
 Item 0162 (`proposed/0162_pin_kind_from_declared_type_not_name.md`): `isModelPin` / `isProviderPin`
